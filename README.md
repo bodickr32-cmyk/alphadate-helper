@@ -4,10 +4,10 @@
 
 ## Установка (один раз)
 
-1. Открой **PowerShell** (Пуск → PowerShell) и вставь:
+1. Открой командную строку или PowerShell (Пуск → набери cmd) и вставь:
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/bodickr32-cmyk/alphadate-helper/main/tools/install.ps1 -OutFile $env:TEMP\adh-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\adh-install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/bodickr32-cmyk/alphadate-helper/main/tools/install.ps1 -OutFile $env:TEMP\adh-install.ps1; & $env:TEMP\adh-install.ps1"
 ```
 
 2. Скрипт спросит ключи (можно пропустить и вписать потом в настройках расширения):
