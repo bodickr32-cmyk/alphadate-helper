@@ -299,11 +299,16 @@
       .slice(-15000);
     const last = messages[messages.length - 1];
     const lastRole = last ? last.role : null;               // 'man' | 'me'
-    const lastMan = [...messages].reverse().find((m) => m.role === 'man');
     const lastMine = [...messages].reverse().find((m) => m.role !== 'man');
+    // Его ПОСЛЕДНИЙ БЛОК: все его сообщения подряд в конце (он часто пишет 2–3 подряд, смысл размазан по всем).
+    let end = messages.length - 1;
+    while (end >= 0 && messages[end].role !== 'man') end--;       // пропускаем наши сообщения после него
+    let start = end;
+    while (start > 0 && messages[start - 1].role === 'man') start--;
+    const lastManBlock = end >= 0 ? messages.slice(start, end + 1).map((m) => m.txt).join('\n') : '';
     return {
       section, mode, header, free, messages, transcript, lastRole,
-      lastMan: lastMan ? lastMan.txt : '', lastMine: lastMine ? lastMine.txt : ''
+      lastMan: lastManBlock, lastMine: lastMine ? lastMine.txt : ''
     };
   }
 
