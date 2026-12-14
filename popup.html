@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 14px system-ui, sans-serif; width: 280px; margin: 0; padding: 14px; color: #1f3b57; }
+  h1 { font-size: 15px; margin: 0 0 12px; }
+  label { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+  input[type=range] { flex: 1; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  button { flex: 1; padding: 8px; border: 0; border-radius: 6px; background: #1f4e79; color: #fff; cursor: pointer; }
+  button.secondary { background: #e3ecf3; color: #1f3b57; }
+  #file { display: none; }
+  .hint { font-size: 12px; color: #6b8299; margin-top: 4px; }
+  hr { border: 0; border-top: 1px solid #e3ecf3; margin: 16px 0; }
+  input[type=text], input[type=password], select {
+    width: 100%; box-sizing: border-box; padding: 7px 9px; margin-top: 4px;
+    border: 1px solid #cdd9e4; border-radius: 6px; font: 13px system-ui, sans-serif;
+  }
+  .field { margin: 10px 0; }
+  .field > span { font-weight: 600; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>🐦 AlphaDate — звук сообщений</h1>
+
+  <label><input type="checkbox" id="enabled"> Включено</label>
+  <label><input type="checkbox" id="desktop"> Уведомление на рабочем столе</label>
+  <label>Громкость <input type="range" id="volume" min="0" max="100"> <span id="volVal"></span></label>
+
+  <label><input type="radio" name="sound" value="bird"> Птичка (встроенный)</label>
+  <label><input type="radio" name="sound" value="custom"> Свой файл: <span id="fileName">не выбран</span></label>
+  <div class="hint">Можно загрузить любой mp3/wav, например звук Samsung, скачанный себе на компьютер.</div>
+
+  <div class="row">
+    <button class="secondary" id="pick">Выбрать файл…</button>
+    <button id="test">▶ Проверить</button>
+  </div>
+  <input type="file" id="file" accept="audio/*">
+
+  <hr>
+  <h1>🤖 DeepSeek — ответы по теме чата</h1>
+  <div class="field"><span>API-ключ</span>
+    <input type="password" id="dsKey" placeholder="sk-... (или в config.local.json)">
+  </div>
+  <div class="field"><span>Модель</span>
+    <select id="dsModel">
+      <option value="deepseek-chat">deepseek-chat (быстрее)</option>
+      <option value="deepseek-reasoner">deepseek-reasoner (умнее)</option>
+    </select>
+  </div>
+  <div class="field"><span>Тон ответов</span>
+    <input type="text" id="dsTone" placeholder="тёплый, флиртующий, живой">
+  </div>
+  <div class="field"><span>Язык ответа</span>
+    <input type="text" id="dsLang" placeholder="русский (сайт сам переведёт)">
+  </div>
+  <div class="field"><span>О себе (для инвайтов)</span>
+    <textarea id="dsAbout" rows="3" placeholder="Напр.: Яна, 32, из Киева, люблю путешествия и готовку, ищу серьёзные отношения…" style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;border:1px solid #cdd9e4;border-radius:6px;font:13px system-ui,sans-serif;resize:vertical;"></textarea>
+  </div>
+  <div class="hint">Ключ берётся на platform.deepseek.com. Хранится только у вас в браузере.
+  На AlphaDate появится кнопка внизу справа, она подстраивается под раздел:
+  «ИИ ответ» в чатах (по истории переписки), «ИИ инвайт» в «Шанс» (по профилю мужчины),
+  а в «Сендере» — «ИИ инвайт» на вкладке Chat и «ИИ письмо» на вкладке Letters (письмо о себе 300+ символов).
+  🔴 на кнопке = «красный» бесплатник (для него включается отдельная стратегия). Поле «О себе» используется в инвайтах и письмах.
+  Клик — сгенерировать, правый клик — добавить подсказку. Текст вставляется в поле, отправляете/сохраняете вы сами.</div>
+  <div class="row">
+    <button id="dsSave">Сохранить ключ</button>
+  </div>
+  <div class="hint" id="dsStatus"></div>
+
+  <hr>
+  <h1>📨 Telegram-подтверждение</h1>
+  <label><input type="checkbox" id="tgPilot"> <b>Автопилот</b>: сам выбирает мужчину и шлёт заготовку в Telegram</label>
+  <label><input type="checkbox" id="pilotSkipDead"> Пропускать тех, кто давно не заходил или молчит на 3+ сообщения</label>
+  <label><input type="checkbox" id="tgApprove"> Спрашивать в Telegram при нажатии кнопки ИИ</label>
+  <label><input type="checkbox" id="tgAuto"> Авто-ответ только в открытом чате</label>
+  <div class="field"><span>Токен бота</span>
+    <input type="password" id="tgToken" placeholder="токен от @BotFather (или в config.local.json)">
+  </div>
+  <div class="field"><span>Мой chat_id (если «Подключить» не находит)</span>
+    <input type="text" id="tgChatIdInput" placeholder="например 123456789">
+  </div>
+  <div class="row">
+    <button class="secondary" id="tgConnect">Подключить</button>
+    <button id="tgTest">Тест</button>
+  </div>
+  <div class="row">
+    <button class="secondary" id="pilotReset">Начать круг заново</button>
+  </div>
+  <div class="hint" id="tgStatus"></div>
+  <div class="hint">Как подключить: открой бота в Telegram, нажми Start (отправь /start), затем здесь «Подключить».<br>
+  <b>Автопилот</b> берёт сначала тех, кто только что тебе написал, потом идёт с самого низа «Все чаты» вверх,
+  по тем, кому сегодня ещё не писали. На каждого шлёт скрин + заготовку с кнопками «✅ / 🔄 / ❌» и ждёт тебя до 10 минут.
+  По «✅» переводит и отправляет на сайте. Управление из Telegram: /go, /stop, /status.<br>
+  Держи вкладку AlphaDate открытой и впереди (в своём окне): в фоне Chrome замедляет вкладку, а скрин снимается только с видимой.</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

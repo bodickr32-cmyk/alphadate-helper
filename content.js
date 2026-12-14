@@ -1,0 +1,1005 @@
+// Следит за страницей AlphaDate и сообщает фону, когда пришло новое сообщение.
+// Источники сигнала:
+//   1) в панели «Уведомления» появился новый элемент;
+//   2) изменился текст списка чатов «Активный» (новое сообщение поднимает чат наверх);
+//   3) в заголовке вкладки вырос счётчик непрочитанных.
+
+(() => {
+  const LOG = (...a) => console.debug('[AlphaDate звук]', ...a);
+  const COOLDOWN_MS = 2500;   // не чаще одного звука за 2,5 с
+  const OWN_ACTION_MS = 4000; // после вашей отправки 4 с не реагируем на изменения списка
+
+  let lastFire = 0;
+  let lastOwnAction = 0;
+
+  function fire(reason, text) {
+    const now = Date.now();
+    if (now - lastFire < COOLDOWN_MS) return;
+    lastFire = now;
+    LOG('сигнал:', reason, text);
+    try {
+      chrome.runtime.sendMessage({ type: 'NEW_MESSAGE', reason, text: (text || '').trim() });
+    } catch (e) { /* расширение перезагрузили — страницу надо обновить */ }
+  }
+
+  // Ваши собственные действия (Enter, кнопка «Отправить») не должны пищать.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') lastOwnAction = Date.now();
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('button, [role="button"], [class*="send" i]')) lastOwnAction = Date.now();
+  }, true);
+
+  // Найти элемент без детей с точным текстом, затем подняться до крупного контейнера.
+  function findLeaf(re) {
+    const it = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    for (let el = it.nextNode(); el; el = it.nextNode()) {
+      if (el.childElementCount === 0 && re.test((el.textContent || '').trim())) return el;
+    }
+    return null;
+  }
+  function bigAncestor(el, minHeight) {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      if (p.getBoundingClientRect().height >= minHeight) return p;
+    }
+    return null;
+  }
+
+  // ---------- 1) Панель «Уведомления» ----------
+  let notifPanel = null;
+  let notifObserver = null;
+
+  function attachNotifPanel() {
+    if (notifPanel && document.contains(notifPanel)) return;
+    const leaf = findLeaf(/^(Очистить все|Clear all)$/i);
+    const panel = leaf && bigAncestor(leaf, 300);
+    if (!panel) return;
+    notifObserver && notifObserver.disconnect();
+    notifPanel = panel;
+    notifObserver = new MutationObserver((muts) => {
+      for (const m of muts) {
+        for (const n of m.addedNodes) {
+          if (n.nodeType !== 1) continue;
+          const txt = (n.innerText || '').trim();
+          if (txt && !/^(Очистить все|Clear all)$/i.test(txt)) {
+            fire('notification', txt.split('\n').slice(0, 3).join(' — '));
+            return;
+          }
+        }
+      }
+    });
+    notifObserver.observe(panel, { childList: true, subtree: true });
+    LOG('панель уведомлений найдена', panel);
+  }
+
+  // ---------- 2) Список чатов «Активный» ----------
+  let chatList = null;
+  let chatSnapshot = '';
+  let chatAttachedAt = 0;
+
+  function attachChatList() {
+    if (chatList && document.contains(chatList)) return;
+    const leaf = findLeaf(/^(Активный|Active)$/i);
+    const list = leaf && bigAncestor(leaf, 250);
+    if (!list) return;
+    chatList = list;
+    chatSnapshot = list.innerText;
+    chatAttachedAt = Date.now();
+    LOG('список чатов найден', list);
+  }
+
+  function checkChatList() {
+    if (!chatList || !document.contains(chatList)) return;
+    const now = chatList.innerText;
+    if (now === chatSnapshot) return;
+    const oldLines = new Set(chatSnapshot.split('\n'));
+    chatSnapshot = now;
+    if (Date.now() - lastOwnAction < OWN_ACTION_MS) return;
+    if (Date.now() - chatAttachedAt < 5000) return; // список ещё догружается
+    // Новые строки текста = новое превью сообщения
+    const added = now.split('\n').map(s => s.trim()).filter(s => s && !oldLines.has(s));
+    if (added.length) fire('chat-list', added.slice(0, 3).join(' — '));
+  }
+
+  // ---------- 3) Счётчик в заголовке вкладки ----------
+  function titleCount() {
+    const m = document.title.match(/\((\d+)\)|^(\d+)\s/);
+    return m ? Number(m[1] || m[2]) : 0;
+  }
+  let lastTitleCount = titleCount();
+  function checkTitle() {
+    const c = titleCount();
+    if (c > lastTitleCount) fire('title', document.title);
+    lastTitleCount = c;
+  }
+
+  // ===================== DeepSeek: кнопка «✨ Ответ» =====================
+
+  // Раздел сайта по адресу: сендер (рассылка), шанс (первый инвайт) или обычный чат.
+  function detectSection() {
+    const p = location.pathname;
+    if (p.startsWith('/sender')) return 'sender';
+    if (p.startsWith('/chance')) return 'chance';
+    if (p.startsWith('/chat'))   return 'chat';
+    return 'chat'; // по умолчанию ведём себя как чат
+  }
+
+  // Вкладка сендера: 'letter' (Письма) или 'invite' (Чат/инвайт).
+  // Активная вкладка подсвечена синим (её собственный фон не прозрачный).
+  function detectSenderTab() {
+    const tabs = [...document.querySelectorAll('*')].filter((e) =>
+      e.childElementCount <= 3 &&
+      /^(Chat|Letters|Чат|Письма)$/.test((e.textContent || '').trim()) &&
+      e.getBoundingClientRect().top < 70 && e.getBoundingClientRect().width > 120);
+    let active = '';
+    for (const t of tabs) {
+      const m = getComputedStyle(t).backgroundColor.match(/[\d.]+/g);
+      const a = m && (m[3] === undefined ? 1 : +m[3]);
+      if (a && a > 0.1) active = t.textContent.trim();
+    }
+    return /Letters|Письма/i.test(active) ? 'letter' : 'invite';
+  }
+
+  // Поле ввода, куда писать. На AlphaDate их два: левое — русское (туда пишем,
+  // сайт сам переводит), правое — английское. Берём самое левое из полей чата.
+  function findInput() {
+    let areas = [...document.querySelectorAll('textarea')].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return /chat_textarea/.test(el.className || '') && r.width > 50 && r.height > 10;
+    });
+    if (!areas.length) {
+      // запасной вариант для изменённой вёрстки
+      areas = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 120 && r.height > 15 && r.bottom <= window.innerHeight + 5;
+      });
+    }
+    areas.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    return areas[0] || null;
+  }
+
+  // Шапка: кто мужчина (клиент) и кто женщина (ваш профиль).
+  function getHeader() {
+    const head = [...document.querySelectorAll('div')].find((e) => /chat_head-/.test(e.className || ''));
+    if (!head) return null;
+    const L = head.innerText.split('\n').map((s) => s.trim()).filter(Boolean);
+    // Формат: [имя,возраст] [ID ...] [город]  — сначала мужчина, затем женщина.
+    const man = { name: L[0] || '', city: (L[2] && !/^ID/i.test(L[2])) ? L[2] : '' };
+    const woman = { name: L[3] || '', city: (L[5] && !/^ID/i.test(L[5])) ? L[5] : '' };
+    return { man, woman };
+  }
+
+  // Бесплатник («красный дед») определяется по цвету шапки:
+  // красная шапка (красный канал заметно больше синего) = бесплатный, синяя = платный.
+  function detectFreeUser() {
+    const head = [...document.querySelectorAll('div')].find((e) => /chat_head-/.test(e.className || ''));
+    if (!head) return false;
+    let best = null, bestSat = -1;
+    for (const el of [head, ...head.querySelectorAll('*')].slice(0, 40)) {
+      const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+      if (!m) continue;
+      const c = m.map(Number);
+      const a = c[3] === undefined ? 1 : c[3];
+      if (a < 0.3) continue;
+      const sat = Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]);
+      if (sat > bestSat) { bestSat = sat; best = c; }
+    }
+    return !!best && best[0] > best[2] + 25; // красный заметно преобладает над синим
+  }
+
+  // Последние сообщения с ролями. left=он, right=вы.
+  // Чьё сообщение: несколько признаков по очереди, чтобы не перепутать.
+  function messageRole(el, boxMid) {
+    const cls = el.className.toString();
+    // 1) Модификатор сайта: left = мужчина, right = ты.
+    const mod = (cls.match(/(?:^|\s|_)(left|right)(?:-|\s|$)/) || [])[1];
+    if (mod) return mod === 'left' ? 'man' : 'me';
+    // 2) Аватар рядом с сообщением: фото мужчин лежат на men-images.
+    const ava = [...el.querySelectorAll('img')].find((i) => {
+      const r = i.getBoundingClientRect();
+      return r.width > 0 && r.width <= 60;
+    });
+    if (ava && /(^|[^o])men-images/.test(ava.src)) return 'man';
+    if (ava && /women|woman/.test(ava.src)) return 'me';
+    return 'me';
+  }
+  function collectMessages(limit = 20) {
+    const box = findScrollBox();
+    const br = box ? box.getBoundingClientRect() : null;
+    const boxMid = br && br.width ? (br.left + br.right) / 2 : 0;
+    const msgs = [...document.querySelectorAll('div')]
+      .filter((e) => /clmn_3_chat_message-/.test(e.className || ''));
+    const rows = msgs.map((el) => {
+      const role = messageRole(el, boxMid);
+      let txt = ((el.querySelector('[class*="message_text"]') || el).innerText || '');
+      txt = txt.replace(/\d{1,2}:\d{2}\s*(утра|дня|вечера|ночи|am|pm)?/gi, '').replace(/\d{1,2}\/\d{1,2}(\s*\(\d{1,2}:\d{2}\))?/g, '').replace(/\s+/g, ' ').trim();
+      if (txt.length <= 1) {
+        // Фото/видео без текста тоже часть разговора.
+        const video = el.querySelector('video, [class*="video"]');
+        const big = [...el.querySelectorAll('img')].some((i) => i.getBoundingClientRect().width > 80);
+        if (video) txt = role === 'man' ? '(прислал видео)' : '(ты отправила видео)';
+        else if (big) txt = role === 'man' ? '(прислал фото)' : '(ты отправила фото)';
+      }
+      return { role, txt };
+    }).filter((m) => m.txt.length > 1);
+    return rows.slice(-limit);
+  }
+
+  // Вставить текст так, чтобы React (управляемое поле AlphaDate) это «увидел».
+  function setInputValue(el, text) {
+    el.focus();
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      const proto = el.tagName === 'TEXTAREA'
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      // Сбросить внутренний трекер React, иначе он решит, что значение не менялось.
+      if (el._valueTracker) el._valueTracker.setValue(text + '_');
+      setter.call(el, text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      // Подстраховка: вызвать обработчик onChange React напрямую.
+      const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+      if (key && el[key] && typeof el[key].onChange === 'function') {
+        try {
+          el[key].onChange({
+            target: el, currentTarget: el, nativeEvent: new Event('input'),
+            preventDefault() {}, stopPropagation() {}, persist() {}
+          });
+        } catch (e) { /* другая версия React */ }
+      }
+    } else {
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+    }
+  }
+
+  // Контейнер с лентой сообщений (он же прокручивается).
+  function findScrollBox() {
+    return [...document.querySelectorAll('div')].find((e) => /chat_scroll/.test(e.className || '')) || null;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Прокрутить ленту вверх, чтобы сайт догрузил старые сообщения.
+  // Останавливаемся, когда история перестаёт расти, или по лимиту итераций.
+  async function autoScrollHistory(maxSteps = 15) {
+    const box = findScrollBox();
+    if (!box) return;
+    const bottom = box.scrollTop;
+    let stable = 0;
+    let prev = -1;
+    for (let i = 0; i < maxSteps; i++) {
+      const count = box.querySelectorAll('[class*="clmn_3_chat_message-"]').length;
+      if (count === prev) { stable++; if (stable >= 2) break; } else { stable = 0; }
+      prev = count;
+      box.scrollTop = 0;                 // вверх — триггерит подгрузку
+      await sleep(450);
+    }
+    box.scrollTop = box.scrollHeight;    // вернуть ленту вниз, как было
+    await sleep(120);
+    void bottom;
+  }
+
+  // Собрать всё, что нужно модели: раздел, профили, переписку.
+  function collectContext() {
+    const section = detectSection();
+    let mode = section;
+    if (section === 'sender') {
+      mode = detectSenderTab() === 'letter' ? 'sender_letter' : 'sender_invite';
+    }
+    const header = getHeader() || { man: {}, woman: {} };
+    const free = detectFreeUser();
+    const messages = collectMessages(80);
+    const manName = ((header.man && header.man.name) || '').split(',')[0].trim();
+    const myName = ((header.woman && header.woman.name) || '').split(',')[0].trim();
+    const transcript = messages
+      .map((m) => (m.role === 'man' ? '[ОН' + (manName ? ' · ' + manName : '') + '] ' : '[Я' + (myName ? ' · ' + myName : '') + '] ') + m.txt)
+      .join('\n')
+      .slice(-15000);
+    const last = messages[messages.length - 1];
+    const lastRole = last ? last.role : null;               // 'man' | 'me'
+    const lastMan = [...messages].reverse().find((m) => m.role === 'man');
+    const lastMine = [...messages].reverse().find((m) => m.role !== 'man');
+    return {
+      section, mode, header, free, messages, transcript, lastRole,
+      lastMan: lastMan ? lastMan.txt : '', lastMine: lastMine ? lastMine.txt : ''
+    };
+  }
+
+  // ===================== Профиль мужчины =====================
+  // Открываем /profile-man/<ID> в скрытом окне, читаем текст профиля и закрываем. Кэш на время работы вкладки.
+  const profileCache = new Map();
+  // В шапке чата два ID: сначала мужчины, потом твоей анкеты.
+  const headIds = () => [...headText().matchAll(/ID\s*(\d{5,})/g)].map((m) => m[1]);
+  async function getProfile(kind, id) {
+    if (!id) return '';
+    id = kind + ':' + id;
+    if (profileCache.has(id)) return profileCache.get(id);
+    const fr = document.createElement('iframe');
+    const rawId = id.split(':')[1];
+    fr.src = '/profile-' + kind + '/' + rawId;
+    Object.assign(fr.style, {
+      position: 'fixed', left: '-10000px', top: '0', width: '1200px', height: '900px',
+      opacity: '0', pointerEvents: 'none', border: '0'
+    });
+    document.body.appendChild(fr);
+    let text = '';
+    try {
+      for (let i = 0; i < 40; i++) {           // до ~12 секунд
+        await sleep(300);
+        const d = fr.contentDocument;
+        if (!d || !d.body) continue;
+        const el = d.querySelector('[class*="profile_' + kind + '"]') || d.body;
+        if ((el.innerText || '').includes(rawId) && (el.innerText || '').length > 300) {
+          await sleep(600);                      // дать дорисоваться
+          text = (d.querySelector('[class*="profile_' + kind + '"]') || d.body).innerText || '';
+          break;
+        }
+      }
+    } catch (e) { /* профиль не прочитался — обойдёмся без него */ }
+    finally { fr.remove(); }
+    text = text.split('\n').map((s) => s.trim())
+      .filter((s) => s && !/not specified|не указан/i.test(s) &&
+        !/^(go to chat|go to letter|go to photo|go to video|перейти в чат|перейти к письму|перейти к фото|перейти к видео|онлайн|online|menu|меню|all chats|все чаты|unanswered|без ответа|favorites|избранное|dialogues|диалоги|personal|персональный|chance|шанс|maybe|возможно|special|специальный|letters|письма|posts|посты|сообщения|about me|обо мне|blog|блог)$/i.test(s))
+      .join('\n').slice(0, 2000);
+    profileCache.set(id, text);
+    return text;
+  }
+  // Запрос с профилем мужчины (для всего, кроме сендера — там адресата нет).
+  async function dsRequestFull(ctx, instruction) {
+    const req = dsRequest(ctx, instruction);
+    if (ctx.section !== 'sender') {
+      const [man, woman] = headIds();
+      req.profile = await getProfile('man', man);
+      req.womanProfile = await getProfile('woman', woman);
+    }
+    return req;
+  }
+
+  // Запрос к DeepSeek из контекста чата (одинаковый для кнопки, автоответа и автопилота).
+  function dsRequest(ctx, instruction) {
+    // В обычном чате без переписки пишем как первый инвайт.
+    let mode = ctx.mode;
+    if (mode === 'chat' && !ctx.transcript) mode = 'chance';       // переписки нет — первый инвайт
+    else if (mode === 'chance' && ctx.transcript) mode = 'chat';   // в «Шансе» уже писали — продолжение
+    return {
+      type: 'DEEPSEEK', mode, free: ctx.free,
+      man: ctx.header.man, woman: ctx.header.woman,
+      transcript: ctx.transcript, lastRole: ctx.lastRole,
+      lastMan: ctx.lastMan, lastMine: ctx.lastMine,
+      instruction: instruction || ''
+    };
+  }
+
+  // Короткая подпись, кого касается черновик (для Telegram).
+  function whoLabel(ctx) {
+    const sec = ctx.mode === 'sender_letter' ? 'Сендер: письмо'
+      : ctx.mode === 'sender_invite' ? 'Сендер: инвайт'
+      : ctx.section === 'chance' ? 'Шанс' : 'Чат';
+    const man = ctx.header && ctx.header.man && ctx.header.man.name ? ctx.header.man.name : '';
+    return sec + (man ? (' · ' + man) : '') + (ctx.free ? ' 🔴' : '');
+  }
+
+  // ===================== Отправка на сайте =====================
+  // Вставить текст, нажать стрелку перевода (рус -> англ), затем «Отправить».
+  async function doSiteSend(draft) {
+    const input = findInput();
+    if (!input) return false;
+    setInputValue(input, draft);
+    // Английское поле: очищаем старый перевод, чтобы не отправить чужой текст.
+    const fields = [...document.querySelectorAll('textarea')].filter((e) => /chat_textarea/.test(e.className || '') && e !== input);
+    const before = fields.map((f) => f.value);
+    fields.forEach((f) => { if (f.value) setInputValue(f, ''); });
+    await sleep(300);
+    // Стрелок две: сверху ⇄ (смена языков), напротив полей → (перевод). Берём ту, что на уровне поля ввода.
+    const ir = input.getBoundingClientRect();
+    const arrows = [...document.querySelectorAll('div[class*="chat_textarea_translate_arrow-"]')];
+    const arrow = arrows.find((a) => {
+      const r = a.getBoundingClientRect();
+      const cy = r.top + r.height / 2;
+      return cy >= ir.top && cy <= ir.bottom;
+    }) || arrows[arrows.length - 1];
+    if (arrow) arrow.click();
+    // Ждём НОВЫЙ английский перевод (до 8 секунд): не пустой и не равный старому тексту.
+    const fresh = () => fields.some((f, i) => f.value.trim() && f.value !== before[i]);
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      if (fresh()) break;
+    }
+    if (!fresh()) return false; // нового перевода нет — не отправляем
+    if (findInput() && findInput().value.trim() !== draft.trim()) return false; // текст в поле подменили — не отправляем
+    const send = document.querySelector('[class*="chat_bottom_send_btn"]');
+    if (!send) return false;
+    send.click();
+    return true;
+  }
+
+  // ===================== Telegram-подтверждение =====================
+  let tgSettings = { tgApprove: false, tgAuto: false, tgPilot: false };
+  chrome.storage.local.get(['tgApprove', 'tgAuto', 'tgPilot']).then((s) => Object.assign(tgSettings, s));
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local') return;
+    if ('tgApprove' in ch) tgSettings.tgApprove = ch.tgApprove.newValue;
+    if ('tgAuto' in ch) tgSettings.tgAuto = ch.tgAuto.newValue;
+    if ('tgPilot' in ch) {
+      tgSettings.tgPilot = ch.tgPilot.newValue;
+      if (tgSettings.tgPilot) pilotStart(); else pilotStop();
+    }
+    if ('pilotRound' in ch && !ch.pilotRound.newValue) { // «Начать круг заново»
+      pilot.processed = new Map(); pilot.chatDoneAt = 0; pilot.chanceDoneNotified = false;
+    }
+  });
+
+  const tgNotify = (text) => chrome.runtime.sendMessage({ type: 'TG_NOTIFY', text }).catch(() => {});
+
+  const TG = {
+    pending: new Map(), // id -> { draft, url, resolve? }
+
+    async ask(draft, ctx) {
+      const res = await chrome.runtime.sendMessage({ type: 'TG_APPROVAL', text: draft, who: whoLabel(ctx) });
+      if (res && res.ok) this.pending.set(res.id, { draft, url: location.href });
+      return res;
+    },
+
+    // Для автопилота: спросить и дождаться решения.
+    // Возвращает 'ok' | 're' | 'no' | 'timeout' | 'stop' | 'error'.
+    async askAndWait(draft, ctx, timeoutMs) {
+      const res = await chrome.runtime.sendMessage({ type: 'TG_APPROVAL', text: draft, who: whoLabel(ctx) });
+      if (!res || !res.ok) { LOG('Telegram: ' + (res ? res.error : 'нет ответа')); return 'error'; }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => { this.pending.delete(res.id); resolve('timeout'); }, timeoutMs);
+        this.pending.set(res.id, {
+          draft, url: location.href,
+          resolve: (a) => { clearTimeout(timer); resolve(a); }
+        });
+      });
+    },
+
+    // Снять все ожидания автопилота (при остановке).
+    cancelPilotWaits() {
+      for (const [id, p] of this.pending) {
+        if (p.resolve) { this.pending.delete(id); p.resolve('stop'); }
+      }
+    },
+
+    async poll() {
+      let res;
+      try { res = await chrome.runtime.sendMessage({ type: 'TG_POLL' }); }
+      catch (e) { return; }
+      if (!res || !res.ok || !res.decisions) return;
+      for (const d of res.decisions) {
+        if (d.action === 'pilot_on') { chrome.storage.local.set({ tgPilot: true }); continue; }
+        if (d.action === 'pilot_off') {
+          if (!pilot.running) tgNotify('⏸ Автопилот и так выключен.');
+          chrome.storage.local.set({ tgPilot: false });
+          continue;
+        }
+        if (d.action === 'pilot_status') { tgNotify(pilotStatusText()); continue; }
+        const p = this.pending.get(d.id);
+        if (!p) continue;
+        this.pending.delete(d.id);
+        if (p.resolve) { p.resolve(d.action); continue; } // решение ждёт автопилот
+        if (d.action === 'ok') await this.approve(p);
+        else if (d.action === 're') await this.regen();
+        // 'no' — просто забываем черновик
+      }
+    },
+
+    async approve(p) {
+      if (location.href !== p.url) { tgNotify('⚠️ Не отправил: открыт уже другой чат.'); return; }
+      const ok = await doSiteSend(p.draft);
+      tgNotify(ok ? '📨 Отправлено на сайте.' : '⚠️ Не нашёл поле/кнопку отправки на сайте.');
+    },
+
+    async regen() {
+      try {
+        const ctx = collectContext();
+        const res = await chrome.runtime.sendMessage(await dsRequestFull(ctx));
+        if (res && res.ok) {
+          const input = findInput();
+          if (input) setInputValue(input, res.text);
+          await this.ask(res.text, ctx);
+        }
+      } catch (e) { /* пропускаем */ }
+    }
+  };
+
+  // Авто-ответ в открытом чате (работает, только если автопилот выключен).
+  let lastAutoSig = '';
+  async function checkAutoReply() {
+    if (!tgSettings.tgAuto || pilot.running) return;
+    if (detectSection() !== 'chat') return;
+    const msgs = collectMessages(80);
+    if (!msgs.length) return;
+    const last = msgs[msgs.length - 1];
+    const sig = location.href + '|' + msgs.length + '|' + last.txt.slice(0, 40);
+    if (sig === lastAutoSig) return;               // ничего нового
+    lastAutoSig = sig;
+    if (last.role !== 'man') return;               // отвечаем только на его сообщение
+    for (const p of TG.pending.values()) if (p.url === location.href) return;
+    try {
+      const ctx = collectContext();
+      const res = await chrome.runtime.sendMessage(await dsRequestFull(ctx));
+      if (res && res.ok) {
+        const input = findInput();
+        if (input) setInputValue(input, res.text);
+        await TG.ask(res.text, ctx);
+      }
+    } catch (e) { /* пропускаем */ }
+  }
+
+  // ===================== Автопилот =====================
+  // Сам выбирает мужчину по времени:
+  //  1) кто только что написал тебе (его сообщение последнее) — самые свежие сверху списка;
+  //  2) иначе с самого низа «Все чаты» вверх — кому ещё не писали в этом круге.
+  // Пишет заготовку, шлёт скрин + текст в Telegram и ждёт твоего решения.
+  const PILOT_WAIT_MS = 10 * 60 * 1000; // сколько ждать решения в Telegram
+  const pilot = { running: false, gen: 0, processed: new Map(), current: null, sent: 0, skipped: 0 };
+
+  // «Круг» (кому уже писали сегодня) хранится в storage, чтобы пережить F5.
+  async function pilotLoadRound() {
+    const { pilotRound } = await chrome.storage.local.get('pilotRound');
+    const today = new Date().toDateString();
+    pilot.processed = pilotRound && pilotRound.day === today
+      ? new Map(Object.entries(pilotRound.items || {}))
+      : new Map();
+  }
+  function markDone(c) {
+    pilot.processed.set(c.key, c.time);
+    chrome.storage.local.set({
+      pilotRound: { day: new Date().toDateString(), items: Object.fromEntries(pilot.processed) }
+    });
+  }
+
+  // Карточки списка чатов (только сами карточки, без вложенных частей).
+  function listCards() {
+    return [...document.querySelectorAll('div')]
+      .filter((e) => /(^|\s)clmn_2_chat_block_item-[A-Za-z0-9]+/.test(e.className || ''));
+  }
+  function cardInfo(card, section) {
+    const q = (s) => card.querySelector('[class*="' + s + '"]');
+    const txt = (el) => (el ? (el.innerText || '').trim() : '');
+    const man = txt(q('chat_block_item_middle_name'));
+    const time = txt(q('chat_block_item_middle_time'));
+    const textEl = q('chat_block_item_middle_text');
+    const fromMan = !!(textEl && /from_man/.test(textEl.className || '')); // последним писал он
+    const womanId = txt(q('chat_block_item_profile_id'));
+    return { card, man, time, fromMan, section: section || 'chat', key: (section || 'chat') + '|' + man + '|' + womanId };
+  }
+
+  function findListBox() {
+    const first = listCards()[0];
+    let el = first && first.parentElement;
+    while (el && el !== document.body) {
+      const st = getComputedStyle(el);
+      if (/(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 10) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+  // Докрутить список до самого низа, чтобы подгрузились все чаты.
+  async function loadWholeList(maxSteps = 25) {
+    const box = findListBox();
+    if (!box) return;
+    let prev = -1;
+    for (let i = 0; i < maxSteps; i++) {
+      box.scrollTop = box.scrollHeight;
+      await sleep(500);
+      const n = listCards().length;
+      if (n === prev) break;
+      prev = n;
+    }
+  }
+
+  // Открыть раздел меню: 'chat' = «Все чаты», 'chance' = «Шанс» (по классу, не зависит от языка).
+  async function ensureSection(name) {
+    const items = [...document.querySelectorAll('[class*="clmn_1_menu_item-"]')];
+    const re = name === 'chance' ? /(^|\s)matches-[A-Za-z0-9]+/ : /(^|\s)chat-[A-Za-z0-9]+/;
+    const txt = name === 'chance' ? /^(Шанс|Chance)$/i : /^(Все чаты|All chats)$/i;
+    const item = items.find((e) => re.test(e.className || '')) ||
+      items.find((e) => txt.test((e.innerText || '').trim()));
+    if (item && !/(^|\s)active/.test(item.className || '')) { item.click(); await sleep(2000); }
+  }
+
+  const cardsIn = (section) => listCards().map((c) => cardInfo(c, section)).filter((c) => c.man);
+
+  // Свежие: кто только что написал в «Все чаты» (смотрим верх списка).
+  async function pickFresh() {
+    const box = findListBox();
+    if (box) { box.scrollTop = 0; await sleep(400); }
+    // Если ему уже отвечали, но он написал снова (время сменилось) — снова в приоритете.
+    return cardsIn('chat').find((c) => c.fromMan && pilot.processed.get(c.key) !== c.time) || null;
+  }
+  // С самого низа списка вверх — кому ещё не писали в этом круге.
+  async function pickBottom(section) {
+    await loadWholeList();
+    const cards = cardsIn(section);
+    for (let i = cards.length - 1; i >= 0; i--) {
+      if (!pilot.processed.has(cards[i].key)) return cards[i];
+    }
+    return null;
+  }
+
+  // Порядок: свежие → «Все чаты» снизу вверх → «Шанс» снизу вверх.
+  const CHAT_RESCAN_MS = 10 * 60 * 1000; // как часто перепроверять «Все чаты» целиком, когда они прописаны
+  async function pickNext() {
+    await ensureSection('chat');
+    const fresh = await pickFresh();
+    if (fresh) return fresh;
+    if (Date.now() - (pilot.chatDoneAt || 0) > CHAT_RESCAN_MS) {
+      const c = await pickBottom('chat');
+      if (c) return c;
+      pilot.chatDoneAt = Date.now();
+      tgNotify('✅ «Все чаты» прописаны, перехожу в «Шанс».');
+    }
+    await ensureSection('chance');
+    const ch = await pickBottom('chance');
+    if (ch) { pilot.chanceDoneNotified = false; return ch; }
+    if (!pilot.chanceDoneNotified) { pilot.chanceDoneNotified = true; tgNotify('✅ «Шанс» тоже прописан. Жду новых сообщений.'); }
+    return null;
+  }
+
+  function headText() {
+    const h = [...document.querySelectorAll('div')].find((e) => /chat_head/.test(e.className || ''));
+    return h ? (h.innerText || '') : '';
+  }
+  // Открыть чат по карточке и дождаться, пока он загрузится.
+  async function openCard(c) {
+    const nm = c.man.split(',')[0].trim();
+    const before = location.href;
+    const alreadyOpen = /\/(chat|chance)\/./.test(before) && headText().includes(nm);
+    const target = c.card.querySelector('[class*="chat_block_item_middle"]') || c.card;
+    target.click();
+    for (let i = 0; i < 25; i++) {
+      await sleep(400);
+      if ((alreadyOpen || location.href !== before) && headText().includes(nm) && findInput()) {
+        await sleep(1000); // дать сообщениям догрузиться
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Почему этот чат не стоит прописывать (или пустая строка).
+  let pilotSkipDead = false; // галочка в настройках, по умолчанию пишем всем
+  chrome.storage.local.get('pilotSkipDead').then((s) => { pilotSkipDead = !!s.pilotSkipDead; }).catch(() => {});
+  chrome.storage.onChanged.addListener((ch) => { if ('pilotSkipDead' in ch) pilotSkipDead = !!ch.pilotSkipDead.newValue; });
+  const MAX_UNANSWERED = 3;   // столько твоих сообщений подряд без ответа
+  const MAX_AWAY_DAYS = 7;    // столько дней он не заходил
+  function deadChatReason() {
+    // «Замечено 11 месяцев назад» / «Seen 3 days ago» под лентой сообщений.
+    const seenEl = [...document.querySelectorAll('div, span')].find((e) => e.childElementCount === 0 && /^(Замечено|Seen|Last seen)\b/i.test((e.textContent || '').trim()));
+    const seen = seenEl ? seenEl.textContent.trim() : '';
+    if (/(месяц|год|лет\b|month|year)/i.test(seen)) return 'не заходил давно (' + seen.toLowerCase() + ')';
+    const d = seen.match(/(\d+)\s*(дн|день|дня|day)/i);
+    if (d && +d[1] >= MAX_AWAY_DAYS) return 'не заходил ' + d[1] + ' дн.';
+    const msgs = collectMessages(30);
+    let mine = 0;
+    for (let i = msgs.length - 1; i >= 0 && msgs[i].role === 'me'; i--) mine++;
+    if (msgs.length && mine >= MAX_UNANSWERED && mine === Math.min(msgs.length, mine)) return 'не отвечает на ' + mine + ' твоих сообщения подряд';
+    return '';
+  }
+
+  async function pilotLoop(gen) {
+    const alive = () => pilot.running && pilot.gen === gen;
+    await pilotLoadRound();
+    tgNotify('▶️ Автопилот работает. Команды: /stop остановить, /status статус, /go запустить.');
+    while (alive()) {
+      try {
+        const next = await pickNext();
+        if (!alive()) break;
+        if (!next) { pilot.current = null; await sleep(20000); continue; } // все прописаны, ждём новых
+        pilot.current = next.man;
+        if (!(await openCard(next))) { markDone(next); continue; }
+        const chatUrl = location.href;
+        await autoScrollHistory(8);
+        // Бесполезные чаты пропускаем, не спрашивая: давно не заходил или молчит на много твоих сообщений подряд.
+        const why = deadChatReason();
+        if (why && pilotSkipDead) { pilot.skipped++; markDone(next); tgNotify('⏭ ' + next.man + ': ' + why + ', пропустил'); await sleep(1500); continue; }
+
+        let action = 're';
+        let draft = '';
+        while (action === 're' && alive()) {
+          const ctx = collectContext();
+          const res = await chrome.runtime.sendMessage(await dsRequestFull(ctx));
+          if (!res || !res.ok) {
+            tgNotify('⚠️ DeepSeek: ' + (res ? res.error : 'нет ответа'));
+            action = 'error';
+            break;
+          }
+          draft = res.text;
+          const input = findInput();
+          if (input) setInputValue(input, draft);
+          action = await TG.askAndWait(draft, ctx, PILOT_WAIT_MS);
+        }
+
+        if (action === 'error') {
+          // Telegram не подключён или DeepSeek не отвечает — останавливаемся, а не крутимся вхолостую.
+          chrome.storage.local.set({ tgPilot: false });
+          alert('Автопилот остановлен: не получилось написать в Telegram или получить ответ DeepSeek. ' +
+                'Проверь в настройках расширения «Подключить» и «Тест».');
+          break;
+        }
+        if (action === 'ok') {
+          // Если ты успел переключить чат — вернёмся в нужный.
+          let ok = location.href === chatUrl || (await openCard(next));
+          if (ok) ok = await doSiteSend(draft);
+          if (ok) pilot.sent++;
+          tgNotify(ok ? '📨 Отправлено: ' + next.man : '⚠️ Не смог отправить: ' + next.man);
+        } else {
+          const input = findInput();
+          if (input && location.href === chatUrl) setInputValue(input, '');
+          if (action === 'no' || action === 'timeout') pilot.skipped++;
+          if (action === 'timeout') tgNotify('⏭ 10 минут без ответа, пропустил: ' + next.man);
+        }
+        if (action !== 'stop') markDone(next);
+        await sleep(2500);
+      } catch (e) {
+        if (/context invalidated/i.test(String(e && e.message || e))) { pilot.running = false; return; }
+        await sleep(5000);
+      }
+    }
+  }
+
+  let pilotStarting = false;
+  async function pilotStart() {
+    if (pilot.running || pilotStarting) return;
+    if (document.hidden) return; // запускаемся только в видимой вкладке (её можно сфотографировать)
+    pilotStarting = true;
+    try {
+      // Автопилот работает только в одной вкладке AlphaDate.
+      const r = await chrome.runtime.sendMessage({ type: 'PILOT_CLAIM' });
+      if (!r || !r.ok) return;
+      pilot.running = true;
+      const gen = ++pilot.gen;
+      updatePilotBtn();
+      pilotLoop(gen).finally(() => {
+        if (pilot.gen !== gen) return;
+        pilot.running = false;
+        updatePilotBtn();
+        chrome.runtime.sendMessage({ type: 'PILOT_RELEASE' }).catch(() => {});
+      });
+    } catch (e) { /* расширение перезагружено */ }
+    finally { pilotStarting = false; }
+  }
+  function pilotStop() {
+    if (pilot.running) tgNotify('⏸ Автопилот остановлен.');
+    pilot.running = false;
+    pilot.gen++;
+    TG.cancelPilotWaits();
+    updatePilotBtn();
+    chrome.runtime.sendMessage({ type: 'PILOT_RELEASE' }).catch(() => {});
+  }
+  function pilotStatusText() {
+    return (pilot.running ? '▶️ Автопилот работает' : '⏸ Автопилот выключен') +
+      '\nСейчас: ' + (pilot.current || 'жду новых сообщений') +
+      '\nОтправлено: ' + pilot.sent + ', пропущено: ' + pilot.skipped +
+      '\nСегодня уже обработано чатов: ' + pilot.processed.size;
+  }
+
+  // ===================== Панель расширения =====================
+  // Своя панель: перетаскивается за заголовок, место и «свёрнуто» запоминаются.
+  function getDock() {
+    let dock = document.getElementById('ads-dock');
+    if (dock) return dock;
+    if (!document.getElementById('ads-dock-css')) {
+      const css = document.createElement('style');
+      css.id = 'ads-dock-css';
+      css.textContent = `
+#ads-dock{position:fixed;z-index:2147483646;right:18px;bottom:96px;width:250px;background:#1c1d22;
+  border:1px solid #2f3442;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);
+  font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#dfe3ea;overflow:hidden;user-select:none}
+#ads-dock .ads-head{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 12px;cursor:grab;
+  background:linear-gradient(90deg,#1f2f6b,#4a1d6b);}
+#ads-dock .ads-head:active{cursor:grabbing}
+#ads-dock .ads-title{flex:1;font-weight:700;font-size:13px;letter-spacing:.2px;color:#fff}
+#ads-dock .ads-led{width:8px;height:8px;border-radius:50%;background:#6b7280;flex:none}
+#ads-dock .ads-led.on{background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.7);animation:adsPulse 1.6s infinite}
+@keyframes adsPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+#ads-dock .ads-min{background:none;border:0;color:#cfd6ff;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
+#ads-dock .ads-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+#ads-dock.min .ads-body{display:none}
+#ads-dock.min{width:auto}
+#ads-dock .ads-status{font-size:12px;color:#9aa3b2;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ads-dock .ads-status b{color:#dfe3ea;font-weight:600}
+#ads-dock input#ads-ai-hint{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #343a48;border-radius:8px;
+  background:#121318;color:#e5e7eb;font:12px system-ui,sans-serif;outline:none;user-select:text}
+#ads-dock input#ads-ai-hint:focus{border-color:#6d5dfc}
+#ads-dock .ads-row{display:flex;gap:8px}
+#ads-dock .ads-btn{flex:1;padding:9px 8px;border:0;border-radius:10px;cursor:pointer;color:#fff;
+  font:600 13px system-ui,sans-serif;white-space:nowrap;transition:filter .15s,transform .05s}
+#ads-dock .ads-btn:hover{filter:brightness(1.12)}
+#ads-dock .ads-btn:active{transform:translateY(1px)}
+#ads-dock .ads-btn:disabled{opacity:.6;cursor:default}
+#ads-dock #ads-ai-btn{background:linear-gradient(90deg,#3b3fd8,#a21c86)}
+#ads-dock #ads-pilot-btn{background:#2a2e39;border:1px solid #3a4050}
+#ads-dock #ads-pilot-btn.on{background:#14532d;border-color:#22c55e}
+`;
+      document.head.appendChild(css);
+    }
+    dock = document.createElement('div');
+    dock.id = 'ads-dock';
+    dock.innerHTML = '<div class="ads-head"><span class="ads-led"></span><span class="ads-title">AlphaDate · ИИ</span>' +
+      '<button class="ads-min" type="button" title="Свернуть / развернуть">–</button></div>' +
+      '<div class="ads-body"><div class="ads-status"></div><div class="ads-slot-hint"></div><div class="ads-row"></div></div>';
+    document.body.appendChild(dock);
+
+    // Сохранённое место и свёрнутость.
+    chrome.storage.local.get(['dockPos', 'dockMin']).then((st) => {
+      if (st.dockPos) placeDock(dock, st.dockPos.left, st.dockPos.top);
+      if (st.dockMin) dock.classList.add('min');
+      dock.querySelector('.ads-min').textContent = dock.classList.contains('min') ? '+' : '–';
+    }).catch(() => {});
+    dock.querySelector('.ads-min').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const min = dock.classList.toggle('min');
+      e.target.textContent = min ? '+' : '–';
+      chrome.storage.local.set({ dockMin: min });
+    });
+
+    // Перетаскивание за заголовок.
+    const head = dock.querySelector('.ads-head');
+    head.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.ads-min')) return;
+      e.preventDefault();
+      const r = dock.getBoundingClientRect();
+      const dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const move = (ev) => placeDock(dock, ev.clientX - dx, ev.clientY - dy);
+      const up = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        const p = dock.getBoundingClientRect();
+        chrome.storage.local.set({ dockPos: { left: Math.round(p.left), top: Math.round(p.top) } });
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+    window.addEventListener('resize', () => {
+      const p = dock.getBoundingClientRect();
+      if (dock.style.left) placeDock(dock, p.left, p.top);
+    });
+
+    setInterval(updateDockStatus, 1500);
+    return dock;
+  }
+  function placeDock(dock, left, top) {
+    const w = dock.offsetWidth || 250, h = dock.offsetHeight || 120;
+    left = Math.max(4, Math.min(window.innerWidth - w - 4, left));
+    top = Math.max(4, Math.min(window.innerHeight - h - 4, top));
+    Object.assign(dock.style, { left: left + 'px', top: top + 'px', right: 'auto', bottom: 'auto' });
+  }
+  function updateDockStatus() {
+    const dock = document.getElementById('ads-dock');
+    if (!dock) return;
+    dock.querySelector('.ads-led').classList.toggle('on', pilot.running);
+    const st = dock.querySelector('.ads-status');
+    st.innerHTML = pilot.running
+      ? 'Автопилот: <b>' + escapeHtml(pilot.current || 'жду новых') + '</b> · ✓' + pilot.sent + ' ⏭' + pilot.skipped
+      : 'Автопилот выключен';
+  }
+  function escapeHtml(t) {
+    return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  // Кнопка автопилота рядом с кнопкой ИИ.
+  function updatePilotBtn() {
+    const b = document.getElementById('ads-pilot-btn');
+    if (!b) return;
+    b.textContent = pilot.running ? '⏸ Стоп' : '▶ Автопилот';
+    b.classList.toggle('on', pilot.running);
+    updateDockStatus();
+  }
+  function makePilotBtn() {
+    if (document.getElementById('ads-pilot-btn')) return;
+    const b = document.createElement('button');
+    b.id = 'ads-pilot-btn';
+    b.type = 'button';
+    b.className = 'ads-btn';
+    b.title = 'Сам выбирает мужчину, пишет заготовку и присылает в Telegram на подтверждение';
+    b.addEventListener('click', () => chrome.storage.local.set({ tgPilot: !pilot.running }));
+    getDock().querySelector('.ads-row').prepend(b);
+    updatePilotBtn();
+  }
+
+  function makeUI() {
+    if (document.getElementById('ads-ai-btn')) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'ads-ai-btn';
+    btn.type = 'button';
+    btn.textContent = '🤖 ИИ';
+    btn.className = 'ads-btn';
+    btn.title = 'Написать заготовку в поле ввода (сама не отправляет)';
+
+    // Поле подсказки (что учесть в ответе) — раскрывается по правому клику.
+    const hint = document.createElement('input');
+    hint.id = 'ads-ai-hint';
+    hint.placeholder = 'Подсказка (необязательно): о чём ответить…';
+    hint.placeholder = 'Подсказка для ИИ (необязательно)';
+
+
+
+    async function generate() {
+      const input = findInput();
+      if (!input) { alert('Не нашёл поле ввода — откройте чат.'); return; }
+
+      btn.disabled = true;
+      try {
+        // Сначала подтягиваем историю прокруткой вверх, потом читаем.
+        btn.textContent = '… читаю чат';
+        await autoScrollHistory();
+
+        const ctx = collectContext();
+        if (ctx.section === 'chat' && !ctx.transcript) {
+          alert('Не удалось прочитать переписку.'); return;
+        }
+
+        btn.textContent = '… думаю';
+        const res = await chrome.runtime.sendMessage(await dsRequestFull(ctx, hint.value.trim()));
+        if (!res || !res.ok) throw new Error(res ? res.error : 'нет ответа');
+        setInputValue(input, res.text);
+        hint.value = '';
+        // Если включено подтверждение через Telegram — отправим черновик туда.
+        if (tgSettings.tgApprove) {
+          const r = await TG.ask(res.text, ctx);
+          if (r && r.ok) btn.dataset.sent = 'tg';
+          else if (r && r.error) alert('Telegram: ' + r.error);
+        }
+      } catch (e) {
+        const m = String(e.message || e);
+        if (/context invalidated|Extension context/i.test(m)) {
+          alert('Расширение было обновлено. Обновите страницу (F5) и попробуйте снова.');
+        } else {
+          alert('DeepSeek: ' + m);
+        }
+      } finally {
+        btn.textContent = btnLabel();
+        btn.disabled = false;
+      }
+    }
+
+    // Подпись кнопки: раздел + красный индикатор для бесплатника.
+    function btnLabel() {
+      const s = detectSection();
+      if (s === 'sender') {
+        return '🤖 ' + (detectSenderTab() === 'letter' ? 'ИИ письмо' : 'ИИ инвайт');
+      }
+      const dot = detectFreeUser() ? '🔴 ' : '🤖 ';
+      return dot + (s === 'chance' ? 'ИИ инвайт' : 'ИИ ответ');
+    }
+    setInterval(() => {
+      if (btn.disabled) return;
+      btn.textContent = btnLabel();
+    }, 1500);
+
+    btn.addEventListener('click', generate);
+    hint.addEventListener('keydown', (e) => { if (e.key === 'Enter') generate(); });
+
+    btn.textContent = btnLabel();
+    const dock = getDock();
+    dock.querySelector('.ads-row').appendChild(btn);
+    dock.querySelector('.ads-slot-hint').appendChild(hint);
+    LOG('панель расширения добавлена');
+  }
+
+  // Сайт — одностраничное приложение: элементы появляются и пересоздаются, поэтому проверяем по таймеру.
+  setInterval(() => {
+    attachNotifPanel();
+    attachChatList();
+    checkChatList();
+    checkTitle();
+    makeUI();
+    makePilotBtn();
+    checkAutoReply();
+  }, 1000);
+
+  // Опрос Telegram: кнопки ✅/🔄/❌ и команды /go /stop /status.
+  // Пока бот не подключён (нет chat_id), фон сразу возвращает пустой список.
+  setInterval(() => {
+    TG.poll();
+    if (tgSettings.tgPilot && !pilot.running) pilotStart(); // например, после F5
+  }, 3000);
+
+  LOG('запущено');
+})();
