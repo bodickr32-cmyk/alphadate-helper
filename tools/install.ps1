@@ -31,11 +31,11 @@ if (-not (Test-Path $cfgFile)) {
   $o | ConvertTo-Json | Set-Content $cfgFile -Encoding UTF8
 }
 
-# Скрытый запуск обновления каждые 15 минут.
+# Скрытый запуск обновления каждую минуту.
 $vbs = Join-Path $Dir 'update-hidden.vbs'
 "CreateObject(""WScript.Shell"").Run ""powershell -NoProfile -ExecutionPolicy Bypass -File """"$Dir\update.ps1"""""", 0" | Set-Content $vbs -Encoding ASCII
 $action  = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('"' + $vbs + '"')
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
 Register-ScheduledTask -TaskName 'AlphaDateHelper-Update' -Action $action -Trigger $trigger -Force | Out-Null
 
 Write-Host ''
@@ -43,4 +43,4 @@ Write-Host 'Готово. Осталось один раз подключить 
 Write-Host '  1) открой chrome://extensions и включи «Режим разработчика» (справа вверху)'
 Write-Host '  2) «Загрузить распакованное» и выбери папку:'
 Write-Host "     $Ext"
-Write-Host 'Дальше обновления приходят сами (проверка каждые 15 минут).'
+Write-Host 'Дальше обновления приходят сами (проверка каждую минуту).'

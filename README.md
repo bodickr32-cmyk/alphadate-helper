@@ -18,7 +18,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 ## Обновления
 
-Ничего делать не нужно. Каждые 15 минут Windows проверяет GitHub, скачивает новую версию, расширение само перезагружается вместе с вкладками AlphaDate и пишет в Telegram «🔄 Расширение обновлено». Журнал: `%USERPROFILE%\AlphaDateHelper\update.log`.
+Ничего делать не нужно. Каждую минуту Windows проверяет GitHub, скачивает новую версию, расширение само перезагружается вместе с вкладками AlphaDate и пишет в Telegram «🔄 Расширение обновлено». Журнал: `%USERPROFILE%\AlphaDateHelper\update.log`.
 
 Ключи лежат в `extension\config.local.json`, обновление их не трогает, на GitHub они не попадают.
 

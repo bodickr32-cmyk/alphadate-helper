@@ -1,5 +1,5 @@
 ﻿# Обновление расширения AlphaDate Helper с GitHub.
-# Запускается планировщиком задач каждые 15 минут. Настройки берёт из updater.json рядом со скриптом.
+# Запускается планировщиком задач каждую минуту. Настройки берёт из updater.json рядом со скриптом.
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -8,6 +8,17 @@ $Repo = $cfg.repo
 $Ext  = $cfg.extensionDir
 $Log  = Join-Path $PSScriptRoot 'update.log'
 function Write-Log($t) { Add-Content $Log ("{0:yyyy-MM-dd HH:mm}  {1}" -f (Get-Date), $t) -Encoding UTF8 }
+
+# Старые установки проверяли раз в 15 минут: один раз переводим задачу на проверку каждую минуту.
+$mark = Join-Path $PSScriptRoot 'schedule-1m.ok'
+if (-not (Test-Path $mark)) {
+  try {
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+    Set-ScheduledTask -TaskName 'AlphaDateHelper-Update' -Trigger $trigger -ErrorAction Stop | Out-Null
+    Set-Content $mark 'ok'
+    Write-Log 'проверка обновлений теперь каждую минуту'
+  } catch { Write-Log ('не смог поменять расписание: ' + $_.Exception.Message) }
+}
 
 try {
   # 1) Сравниваем версию на GitHub с установленной.
