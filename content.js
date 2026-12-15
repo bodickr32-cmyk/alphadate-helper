@@ -296,8 +296,10 @@
     let start = end;
     while (start > 0 && messages[start - 1].role === 'man') start--;
     const lastManBlock = end >= 0 ? messages.slice(start, end + 1).map((m) => m.txt).join('\n') : '';
+    // Сколько твоих сообщений уже ушло после его последнего (2+ значит, разговор ушёл дальше).
+    const mineAfter = end >= 0 ? messages.length - 1 - end : messages.length;
     return {
-      section, mode, header, free, messages, transcript, lastRole,
+      section, mode, header, free, messages, transcript, lastRole, mineAfter,
       lastMan: lastManBlock, lastMine: lastMine ? lastMine.txt : ''
     };
   }
@@ -374,7 +376,7 @@
       type: 'DEEPSEEK', mode, free: ctx.free,
       man: ctx.header.man, woman: ctx.header.woman,
       transcript: ctx.transcript, lastRole: ctx.lastRole,
-      lastMan: ctx.lastMan, lastMine: ctx.lastMine,
+      lastMan: ctx.lastMan, lastMine: ctx.lastMine, mineAfter: ctx.mineAfter,
       instruction: instruction || ''
     };
   }
