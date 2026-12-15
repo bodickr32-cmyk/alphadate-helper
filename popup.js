@@ -44,7 +44,8 @@ $('test').onclick = () => chrome.runtime.sendMessage({ type: 'TEST' });
 
 // ---------- DeepSeek ----------
 async function loadDeepseek() {
-  const s = await chrome.storage.local.get(['dsKey', 'dsModel', 'dsTone', 'dsLang', 'dsAbout']);
+  const s = await chrome.storage.local.get(['dsKey', 'dsModel', 'dsTone', 'dsLang', 'dsAbout', 'myExamples']);
+  $('myExamples').value = s.myExamples || '';
   if (s.dsKey) $('dsKey').value = s.dsKey;
   $('dsModel').value = s.dsModel || 'deepseek-chat';
   $('dsTone').value = s.dsTone || '';
@@ -55,6 +56,7 @@ $('dsModel').onchange = (e) => chrome.storage.local.set({ dsModel: e.target.valu
 $('dsTone').onchange = (e) => chrome.storage.local.set({ dsTone: e.target.value.trim() });
 $('dsLang').onchange = (e) => chrome.storage.local.set({ dsLang: e.target.value.trim() });
 $('dsAbout').onchange = (e) => chrome.storage.local.set({ dsAbout: e.target.value.trim() });
+$('myExamples').onchange = (e) => chrome.storage.local.set({ myExamples: e.target.value.trim() });
 $('dsSave').onclick = async () => {
   await chrome.storage.local.set({
     dsKey: $('dsKey').value.trim(),
@@ -117,6 +119,16 @@ $('tgTest').onclick = async () => {
   $('tgStatus').textContent = res && res.ok ? '✓ Отправил тест в Telegram' : ('Ошибка: ' + (res ? res.error : 'нет ответа'));
 };
 
+// ---------- Тема ----------
+async function loadTheme() {
+  const { adsTheme } = await chrome.storage.local.get('adsTheme');
+  document.querySelectorAll('#themes button').forEach((b) => b.classList.toggle('on', b.dataset.theme === (adsTheme || 'classic')));
+}
+document.querySelectorAll('#themes button').forEach((b) => {
+  b.onclick = async () => { await chrome.storage.local.set({ adsTheme: b.dataset.theme }); loadTheme(); };
+});
+
 load();
 loadDeepseek();
 loadTelegram();
+loadTheme();

@@ -787,6 +787,95 @@
       '\nСегодня уже обработано чатов: ' + pilot.processed.size;
   }
 
+  // ===================== Темы: панель + перекраска синих элементов сайта =====================
+  const THEMES = {
+    classic: { hue: null, bg: '#1c1d22', border: '#2f3442', head: 'linear-gradient(90deg,#1f2f6b,#4a1d6b)', btn: 'linear-gradient(90deg,#3b3fd8,#a21c86)', accent: '#6d5dfc' },
+    violet:  { hue: 270, bg: '#1d1726', border: '#3a2d52', head: 'linear-gradient(90deg,#3b1d6b,#6b1d5e)', btn: 'linear-gradient(90deg,#7c3aed,#c026d3)', accent: '#a855f7' },
+    rose:    { hue: 335, bg: '#24161d', border: '#4d2738', head: 'linear-gradient(90deg,#6b1d45,#9d174d)', btn: 'linear-gradient(90deg,#db2777,#f43f5e)', accent: '#f472b6' },
+    ocean:   { hue: 182, bg: '#13201f', border: '#1f4144', head: 'linear-gradient(90deg,#0f4c5c,#115e59)', btn: 'linear-gradient(90deg,#0891b2,#14b8a6)', accent: '#2dd4bf' },
+    emerald: { hue: 150, bg: '#141f18', border: '#24432f', head: 'linear-gradient(90deg,#14532d,#166534)', btn: 'linear-gradient(90deg,#16a34a,#65a30d)', accent: '#4ade80' },
+    gold:    { hue: 32,  bg: '#211b13', border: '#4a3a22', head: 'linear-gradient(90deg,#5b3a0f,#7c2d12)', btn: 'linear-gradient(90deg,#d97706,#ea580c)', accent: '#fbbf24' }
+  };
+  let themeHue = null;
+  let themeObserver = null;
+  const themeQueue = new Set();
+  let themeTimer = null;
+
+  function applyTheme(name) {
+    const t = THEMES[name] || THEMES.classic;
+    const root = document.documentElement;
+    root.style.setProperty('--ads-bg', t.bg);
+    root.style.setProperty('--ads-border', t.border);
+    root.style.setProperty('--ads-head', t.head);
+    root.style.setProperty('--ads-btn', t.btn);
+    root.style.setProperty('--ads-accent', t.accent);
+    restoreSite();
+    themeHue = t.hue;
+    if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
+    if (themeHue == null || !document.body) return;
+    recolorTree(document.body);
+    themeObserver = new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === 'childList') m.addedNodes.forEach((n) => { if (n.nodeType === 1) themeQueue.add(n); });
+        else if (m.target.nodeType === 1) themeQueue.add(m.target);
+      }
+      if (!themeTimer) themeTimer = setTimeout(flushTheme, 250);
+    });
+    themeObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  }
+  function flushTheme() {
+    themeTimer = null;
+    if (themeHue == null) { themeQueue.clear(); return; }
+    const items = [...themeQueue]; themeQueue.clear();
+    for (const el of items) { if (el.isConnected) { recheck(el); if (el.children.length) recolorTree(el); } }
+  }
+  function parseRgb(s) {
+    const m = String(s).match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/);
+    return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] } : null;
+  }
+  function toHsl({ r, g, b }) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return { h: 0, s: 0, l };
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    let h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h * 60, s, l };
+  }
+  // Синий цвет сайта -> тот же оттенок светлоты, но в цвете темы.
+  function shifted(value) {
+    const c = parseRgb(value);
+    if (!c || c.a < 0.2) return null;
+    const { h, s, l } = toHsl(c);
+    if (h < 190 || h > 240 || s < 0.25 || l < 0.1 || l > 0.8) return null;
+    return 'hsla(' + themeHue + ',' + Math.round(s * 100) + '%,' + Math.round(l * 100) + '%,' + c.a + ')';
+  }
+  const THEME_PROPS = [['background-color', 'adsBg'], ['color', 'adsFg'], ['border-color', 'adsBd']];
+  function recheck(el) {
+    if (el.closest('#ads-dock') || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName)) return;
+    // Снять свою перекраску, посмотреть исходный цвет, перекрасить снова, если он всё ещё синий.
+    for (const [prop, key] of THEME_PROPS) {
+      if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
+    }
+    const cs = getComputedStyle(el);
+    for (const [prop, key] of THEME_PROPS) {
+      const v = shifted(prop === 'border-color' ? cs.borderTopColor : cs.getPropertyValue(prop));
+      if (v) { el.dataset[key] = el.style.getPropertyValue(prop) || ''; el.style.setProperty(prop, v, 'important'); }
+    }
+  }
+  function recolorTree(rootEl) {
+    const all = rootEl.querySelectorAll('*');
+    for (let i = 0; i < all.length && i < 8000; i++) recheck(all[i]);
+  }
+  function restoreSite() {
+    document.querySelectorAll('[data-ads-bg],[data-ads-fg],[data-ads-bd]').forEach((el) => {
+      for (const [prop, key] of THEME_PROPS) {
+        if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
+      }
+    });
+  }
+  chrome.storage.local.get('adsTheme').then((s) => applyTheme(s.adsTheme || 'classic')).catch(() => {});
+  chrome.storage.onChanged.addListener((ch) => { if ('adsTheme' in ch) applyTheme(ch.adsTheme.newValue || 'classic'); });
+
   // ===================== Панель расширения =====================
   // Своя панель: перетаскивается за заголовок, место и «свёрнуто» запоминаются.
   function getDock() {
@@ -796,17 +885,25 @@
       const css = document.createElement('style');
       css.id = 'ads-dock-css';
       css.textContent = `
-#ads-dock{position:fixed;z-index:2147483646;right:18px;bottom:96px;width:250px;background:#1c1d22;
-  border:1px solid #2f3442;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);
+#ads-dock{position:fixed;z-index:2147483646;right:18px;bottom:96px;width:250px;background:var(--ads-bg,#1c1d22);
+  border:1px solid var(--ads-border,#2f3442);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);
   font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#dfe3ea;overflow:hidden;user-select:none}
 #ads-dock .ads-head{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 12px;cursor:grab;
-  background:linear-gradient(90deg,#1f2f6b,#4a1d6b);}
+  background:var(--ads-head,linear-gradient(90deg,#1f2f6b,#4a1d6b));}
 #ads-dock .ads-head:active{cursor:grabbing}
 #ads-dock .ads-title{flex:1;font-weight:700;font-size:13px;letter-spacing:.2px;color:#fff}
 #ads-dock .ads-led{width:8px;height:8px;border-radius:50%;background:#6b7280;flex:none}
 #ads-dock .ads-led.on{background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.7);animation:adsPulse 1.6s infinite}
 @keyframes adsPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
-#ads-dock .ads-min{background:none;border:0;color:#cfd6ff;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
+#ads-dock .ads-min,#ads-dock .ads-gear{background:none;border:0;color:#cfd6ff;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
+#ads-dock .ads-gear{font-size:15px;opacity:.85}
+#ads-dock .ads-gear:hover,#ads-dock .ads-min:hover{opacity:1;color:#fff}
+#ads-dock.set .ads-gear{color:var(--ads-accent,#6d5dfc);opacity:1}
+#ads-dock .ads-settings{display:none;border-top:1px solid var(--ads-border,#2f3442)}
+#ads-dock.set{width:340px}
+#ads-dock.set .ads-settings{display:block}
+#ads-dock.min .ads-settings{display:none}
+#ads-dock .ads-settings iframe{display:block;width:100%;border:0;background:transparent}
 #ads-dock .ads-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
 #ads-dock.min .ads-body{display:none}
 #ads-dock.min{width:auto}
@@ -814,14 +911,14 @@
 #ads-dock .ads-status b{color:#dfe3ea;font-weight:600}
 #ads-dock input#ads-ai-hint{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #343a48;border-radius:8px;
   background:#121318;color:#e5e7eb;font:12px system-ui,sans-serif;outline:none;user-select:text}
-#ads-dock input#ads-ai-hint:focus{border-color:#6d5dfc}
+#ads-dock input#ads-ai-hint:focus{border-color:var(--ads-accent,#6d5dfc)}
 #ads-dock .ads-row{display:flex;gap:8px}
 #ads-dock .ads-btn{flex:1;padding:9px 8px;border:0;border-radius:10px;cursor:pointer;color:#fff;
   font:600 13px system-ui,sans-serif;white-space:nowrap;transition:filter .15s,transform .05s}
 #ads-dock .ads-btn:hover{filter:brightness(1.12)}
 #ads-dock .ads-btn:active{transform:translateY(1px)}
 #ads-dock .ads-btn:disabled{opacity:.6;cursor:default}
-#ads-dock #ads-ai-btn{background:linear-gradient(90deg,#3b3fd8,#a21c86)}
+#ads-dock #ads-ai-btn{background:var(--ads-btn,linear-gradient(90deg,#3b3fd8,#a21c86))}
 #ads-dock #ads-pilot-btn{background:#2a2e39;border:1px solid #3a4050}
 #ads-dock #ads-pilot-btn.on{background:#14532d;border-color:#22c55e}
 `;
@@ -830,8 +927,10 @@
     dock = document.createElement('div');
     dock.id = 'ads-dock';
     dock.innerHTML = '<div class="ads-head"><span class="ads-led"></span><span class="ads-title">AlphaDate · ИИ</span>' +
+      '<button class="ads-gear" type="button" title="Настройки и темы">⚙</button>' +
       '<button class="ads-min" type="button" title="Свернуть / развернуть">–</button></div>' +
-      '<div class="ads-body"><div class="ads-status"></div><div class="ads-slot-hint"></div><div class="ads-row"></div></div>';
+      '<div class="ads-body"><div class="ads-status"></div><div class="ads-slot-hint"></div><div class="ads-row"></div></div>' +
+      '<div class="ads-settings"></div>';
     document.body.appendChild(dock);
 
     // Сохранённое место и свёрнутость.
@@ -843,14 +942,36 @@
     dock.querySelector('.ads-min').addEventListener('click', (e) => {
       e.stopPropagation();
       const min = dock.classList.toggle('min');
+      if (min) dock.classList.remove('set');
       e.target.textContent = min ? '+' : '–';
       chrome.storage.local.set({ dockMin: min });
+    });
+
+    // Шестерёнка: открывает/закрывает все настройки расширения прямо в панели.
+    dock.querySelector('.ads-gear').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const box = dock.querySelector('.ads-settings');
+      if (!box.firstChild) {
+        const fr = document.createElement('iframe');
+        fr.src = chrome.runtime.getURL('popup.html?embed=1');
+        box.appendChild(fr);
+      }
+      box.firstChild.style.height = Math.max(260, Math.min(520, window.innerHeight - 220)) + 'px';
+      if (dock.classList.contains('min')) {
+        dock.classList.remove('min');
+        dock.querySelector('.ads-min').textContent = '–';
+        chrome.storage.local.set({ dockMin: false });
+      }
+      dock.classList.toggle('set');
+      // Чтобы панель с настройками целиком помещалась на экране.
+      const p = dock.getBoundingClientRect();
+      if (dock.style.left || p.top < 4 || p.bottom > window.innerHeight - 4) placeDock(dock, p.left, p.top);
     });
 
     // Перетаскивание за заголовок.
     const head = dock.querySelector('.ads-head');
     head.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.ads-min')) return;
+      if (e.target.closest('.ads-min, .ads-gear')) return;
       e.preventDefault();
       const r = dock.getBoundingClientRect();
       const dx = e.clientX - r.left, dy = e.clientY - r.top;

@@ -19,9 +19,33 @@
   }
   .field { margin: 10px 0; }
   .field > span { font-weight: 600; font-size: 13px; }
+  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 4px; }
+  .themes button { padding: 7px 4px; font-size: 12px; border-radius: 8px; border: 2px solid transparent; }
+  .themes button.on { border-color: #fff; box-shadow: 0 0 0 2px #1f4e79; }
+  /* Внутри панели на сайте: тёмный вид */
+  html.embed body { width: auto; background: transparent; color: #dfe3ea; padding: 12px; }
+  html.embed h1 { color: #fff; }
+  html.embed .hint { color: #8b93a3; }
+  html.embed hr { border-top-color: #2f3442; }
+  html.embed input[type=text], html.embed input[type=password], html.embed select, html.embed textarea {
+    background: #121318 !important; color: #e5e7eb !important; border-color: #343a48 !important; }
+  html.embed button.secondary { background: #2a2e39; color: #dfe3ea; }
+  html.embed .themes button.on { box-shadow: none; }
 </style>
+<script>if (location.search.indexOf('embed') >= 0) document.documentElement.classList.add('embed');</script>
 </head>
 <body>
+  <h1>🎨 Тема</h1>
+  <div class="themes" id="themes">
+    <button data-theme="classic" style="background:linear-gradient(90deg,#1f2f6b,#4a1d6b);color:#fff">Классика</button>
+    <button data-theme="violet" style="background:linear-gradient(90deg,#7c3aed,#c026d3);color:#fff">Фиолет</button>
+    <button data-theme="rose" style="background:linear-gradient(90deg,#db2777,#f43f5e);color:#fff">Розовая</button>
+    <button data-theme="ocean" style="background:linear-gradient(90deg,#0891b2,#14b8a6);color:#fff">Бирюза</button>
+    <button data-theme="emerald" style="background:linear-gradient(90deg,#16a34a,#65a30d);color:#fff">Изумруд</button>
+    <button data-theme="gold" style="background:linear-gradient(90deg,#d97706,#ea580c);color:#fff">Золото</button>
+  </div>
+  <div class="hint">Красит панель и синие элементы AlphaDate (шапку, кнопки, пункты меню). «Классика» — сайт как есть.</div>
+  <hr>
   <h1>🐦 AlphaDate — звук сообщений</h1>
 
   <label><input type="checkbox" id="enabled"> Включено</label>
@@ -57,6 +81,10 @@
   </div>
   <div class="field"><span>О себе (для инвайтов)</span>
     <textarea id="dsAbout" rows="3" placeholder="Напр.: Яна, 32, из Киева, люблю путешествия и готовку, ищу серьёзные отношения…" style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;border:1px solid #cdd9e4;border-radius:6px;font:13px system-ui,sans-serif;resize:vertical;"></textarea>
+  </div>
+  <div class="field"><span>Мои примеры (по одному сообщению на строку)</span>
+    <textarea id="myExamples" rows="7" placeholder="шанс: Уоррен, почти 50 лет со звуком… Пустите меня в студию?&#10;чат: Ты так серьёзно это сказал, что я улыбнулась. Можно…?&#10;молчит: Составишь мне компанию хоть на одно из двух?" style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;border:1px solid #cdd9e4;border-radius:6px;font:12px system-ui,sans-serif;resize:vertical;"></textarea>
+    <div class="hint">Вставь сообщения, которые нравятся тебе и на которые мужчины отвечают. Начало строки «шанс:» — первое сообщение, «чат:» — ответ ему, «молчит:» — когда он не отвечает. ИИ пишет в этом стиле.</div>
   </div>
   <div class="hint">Ключ берётся на platform.deepseek.com. Хранится только у вас в браузере.
   На AlphaDate появится кнопка внизу справа, она подстраивается под раздел:
