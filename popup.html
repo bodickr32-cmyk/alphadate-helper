@@ -1,140 +1,193 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" translate="no" class="notranslate">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="dark">
 <style>
-  body { font: 14px system-ui, sans-serif; width: 280px; margin: 0; padding: 14px; color: #1f3b57; }
-  h1 { font-size: 15px; margin: 0 0 12px; }
-  label { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
-  input[type=range] { flex: 1; }
-  .row { display: flex; gap: 8px; margin-top: 12px; }
-  button { flex: 1; padding: 8px; border: 0; border-radius: 6px; background: #1f4e79; color: #fff; cursor: pointer; }
-  button.secondary { background: #e3ecf3; color: #1f3b57; }
-  #file { display: none; }
-  .hint { font-size: 12px; color: #6b8299; margin-top: 4px; }
-  hr { border: 0; border-top: 1px solid #e3ecf3; margin: 16px 0; }
-  input[type=text], input[type=password], select {
-    width: 100%; box-sizing: border-box; padding: 7px 9px; margin-top: 4px;
-    border: 1px solid #cdd9e4; border-radius: 6px; font: 13px system-ui, sans-serif;
-  }
-  .field { margin: 10px 0; }
-  .field > span { font-weight: 600; font-size: 13px; }
-  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 4px; }
-  .themes button { padding: 7px 4px; font-size: 12px; border-radius: 8px; border: 2px solid transparent; }
-  .themes button.on { border-color: #fff; box-shadow: 0 0 0 2px #1f4e79; }
-  /* Внутри панели на сайте: тёмный вид */
-  html.embed body { width: auto; background: transparent; color: #dfe3ea; padding: 12px; }
-  html.embed h1 { color: #fff; }
-  html.embed .hint { color: #8b93a3; }
-  html.embed hr { border-top-color: #2f3442; }
-  html.embed input[type=text], html.embed input[type=password], html.embed select, html.embed textarea {
-    background: #121318 !important; color: #e5e7eb !important; border-color: #343a48 !important; }
-  html.embed button.secondary { background: #2a2e39; color: #dfe3ea; }
-  html.embed .themes button.on { box-shadow: none; }
+  :root{--a:#7c83ff;--a2:#c084fc;--btn:linear-gradient(135deg,#6366f1,#a855f7);--bg1:#1c1e2a;--bg2:#11121a;
+    --tx:#ececf1;--mut:rgba(236,236,241,.55);--line:rgba(255,255,255,.08);--card:rgba(255,255,255,.035);--field:rgba(0,0,0,.32)}
+  html[data-theme=black]{--a:#e11d48;--a2:#7f1d1d;--btn:linear-gradient(135deg,#e11d48,#7f1d1d);--bg1:#151517;--bg2:#060607}
+  html[data-theme=violet]{--a:#a855f7;--a2:#ec4899;--btn:linear-gradient(135deg,#8b5cf6,#d946ef);--bg1:#21163a;--bg2:#0f0a1c}
+  html[data-theme=green]{--a:#22c55e;--a2:#14b8a6;--btn:linear-gradient(135deg,#22c55e,#0d9488);--bg1:#0f2419;--bg2:#06110b}
+  *{box-sizing:border-box}
+  html{background:linear-gradient(160deg,var(--bg1),var(--bg2)) fixed}
+  html.embed{background:transparent}
+  body{margin:0;padding:12px;width:360px;font:13px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif;color:var(--tx)}
+  html.embed body{width:auto}
+  ::-webkit-scrollbar{width:8px}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  .card{background:var(--card);border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);padding:12px;margin-bottom:10px}
+  .card > h2,.card > summary{display:flex;align-items:center;gap:9px;margin:0;font-size:13.5px;font-weight:700;color:#fff;list-style:none}
+  .card > summary{cursor:pointer;user-select:none}
+  .card > summary::-webkit-details-marker{display:none}
+  .card > summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s}
+  .card[open] > summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
+  .card[open] > summary{margin-bottom:10px}
+  .ico{width:26px;height:26px;flex:none;border-radius:8px;display:grid;place-items:center;color:#fff;
+    background:linear-gradient(135deg,var(--a),var(--a2));box-shadow:0 4px 12px -4px var(--a)}
+  .ico svg{width:15px;height:15px;display:block}
+  h2 + .grid,.card > h2{margin-bottom:10px}
+
+  /* Темы */
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tile{position:relative;display:block;width:100%;padding:0;border:0;border-radius:12px;overflow:hidden;cursor:pointer;text-align:left;
+    background:#0b0b0d;color:#fff;font:inherit;box-shadow:inset 0 0 0 1px var(--line);transition:transform .15s,box-shadow .2s}
+  .tile:hover{transform:translateY(-1px)}
+  .tile .pv{display:block;position:relative;height:58px;overflow:hidden}
+  .tile .pv svg{position:absolute;right:8px;top:8px;width:26px;height:26px}
+  .tile .pv i{position:absolute;left:10px;height:9px;border-radius:5px}
+  .tile .pv i:nth-of-type(1){top:14px;width:46%;background:rgba(255,255,255,.12)}
+  .tile .pv i:nth-of-type(2){top:29px;left:auto;right:42px;width:38%}
+  .tile .pv i:nth-of-type(3){top:44px;width:30%;background:rgba(255,255,255,.08)}
+  .tile .nm{display:block;padding:7px 10px 8px;background:rgba(0,0,0,.35)}
+  .tile .nm b{display:block;font-size:12.5px}
+  .tile .nm small{display:block;font-size:11px;color:var(--mut)}
+  .tile.on{box-shadow:0 0 0 2px var(--a),0 8px 22px -10px var(--a)}
+  .tile.on::after{content:"";position:absolute;left:8px;top:8px;width:16px;height:16px;border-radius:50%;
+    background:var(--a) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/11px no-repeat}
+  .t-classic .pv{background:linear-gradient(135deg,#eef1f5,#d8e3ee)} .t-classic .pv i:nth-of-type(1),.t-classic .pv i:nth-of-type(3){background:#c7d3df} .t-classic .pv i:nth-of-type(2){background:#1f4f74} .t-classic .pv svg{color:#1f4f74}
+  .t-black .pv{background:radial-gradient(circle at 80% 20%,rgba(225,29,72,.35),transparent 55%),linear-gradient(135deg,#1a1a1d,#050506)} .t-black .pv i:nth-of-type(2){background:#9f1239} .t-black .pv svg{color:#f4f1ea;filter:drop-shadow(0 0 6px rgba(225,29,72,.8))}
+  .t-violet .pv{background:radial-gradient(circle at 80% 20%,rgba(217,70,239,.45),transparent 55%),linear-gradient(135deg,#2a1748,#0f0a1c)} .t-violet .pv i:nth-of-type(2){background:#7e22ce} .t-violet .pv svg{color:#f0abfc;filter:drop-shadow(0 0 6px #d946ef)}
+  .t-green .pv{background:radial-gradient(circle at 80% 20%,rgba(34,197,94,.4),transparent 55%),linear-gradient(135deg,#123323,#06110b)} .t-green .pv i:nth-of-type(2){background:#15803d} .t-green .pv svg{color:#86efac;filter:drop-shadow(0 0 6px #22c55e)}
+
+  /* Эффекты */
+  .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .chip{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 2px 7px;border:0;border-radius:11px;cursor:pointer;
+    background:rgba(255,255,255,.045);color:var(--mut);font:600 11px "Segoe UI",system-ui,sans-serif;box-shadow:inset 0 0 0 1px var(--line);transition:all .15s}
+  .chip svg{width:18px;height:18px;display:block}
+  .chip:hover{color:#fff;background:rgba(255,255,255,.08)}
+  .chip.on{color:#fff;background:linear-gradient(160deg,color-mix(in srgb,var(--a) 38%,transparent),color-mix(in srgb,var(--a2) 22%,transparent));box-shadow:inset 0 0 0 1px var(--a),0 6px 16px -8px var(--a)}
+
+  .hint{font-size:11.5px;color:var(--mut);margin-top:8px}
+  .hint b{color:var(--tx)}
+
+  /* Поля */
+  .field{margin:10px 0 0}
+  .field > span{display:block;font-size:12px;font-weight:600;color:var(--tx);margin-bottom:5px}
+  input[type=text],input[type=password],select,textarea{width:100%;padding:8px 10px;border:0;border-radius:10px;outline:none;
+    background:var(--field);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line);font:12.5px "Segoe UI",system-ui,sans-serif;transition:box-shadow .2s}
+  input::placeholder,textarea::placeholder{color:rgba(236,236,241,.32)}
+  input:focus,select:focus,textarea:focus{box-shadow:inset 0 0 0 1px var(--a),0 0 0 3px color-mix(in srgb,var(--a) 20%,transparent)}
+  textarea{resize:vertical}
+  select option{background:#16161a;color:var(--tx)}
+
+  /* Переключатели и радио */
+  .sw{display:flex;align-items:center;gap:10px;margin:9px 0;cursor:pointer}
+  .sw input{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:34px;height:20px;margin:0;border-radius:20px;cursor:pointer;
+    background:rgba(255,255,255,.14);transition:background .2s}
+  .sw input::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .sw input:checked{background:var(--a)}
+  .sw input:checked::after{transform:translateX(14px)}
+  .sw input[type=radio]{width:18px;height:18px;border-radius:50%}
+  .sw input[type=radio]::after{left:4px;top:4px;width:10px;height:10px;transform:scale(0)}
+  .sw input[type=radio]:checked::after{transform:scale(1)}
+  input[type=range]{flex:1;accent-color:var(--a)}
+  .vol{display:flex;align-items:center;gap:10px;margin:9px 0}
+  .vol span{min-width:36px;text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
+
+  /* Кнопки */
+  .row{display:flex;gap:8px;margin-top:10px}
+  button.b{flex:1;height:36px;padding:0 10px;border:0;border-radius:11px;cursor:pointer;color:#fff;font:600 12.5px "Segoe UI",system-ui,sans-serif;
+    background:var(--btn);box-shadow:0 6px 16px -8px var(--a),inset 0 1px 0 rgba(255,255,255,.2);transition:filter .15s,transform .1s}
+  button.b:hover{filter:brightness(1.1)} button.b:active{transform:scale(.98)}
+  button.b.secondary{background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px var(--line)}
+  #file{display:none}
+  .status{font-size:12px;color:var(--a);margin-top:8px;min-height:0}
+  .status:empty{display:none}
 </style>
 <script>if (location.search.indexOf('embed') >= 0) document.documentElement.classList.add('embed');</script>
 </head>
 <body>
-  <h1>🎨 Тема</h1>
-  <div class="themes" id="themes">
-    <button data-theme="classic" style="background:linear-gradient(90deg,#1f2f6b,#4a1d6b);color:#fff">Классика</button>
-    <button data-theme="black" style="background:linear-gradient(90deg,#000,#3f3f46);color:#fff">Чёрная</button>
-    <button data-theme="violet" style="background:linear-gradient(90deg,#7c3aed,#c026d3);color:#fff">Фиолет</button>
-    <button data-theme="rose" style="background:linear-gradient(90deg,#db2777,#f43f5e);color:#fff">Розовая</button>
-    <button data-theme="ocean" style="background:linear-gradient(90deg,#0891b2,#14b8a6);color:#fff">Бирюза</button>
-    <button data-theme="emerald" style="background:linear-gradient(90deg,#16a34a,#65a30d);color:#fff">Изумруд</button>
-    <button data-theme="gold" style="background:linear-gradient(90deg,#d97706,#ea580c);color:#fff">Золото</button>
+
+<section class="card">
+  <h2><span class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 0 0 0 18c1.2 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A4.7 4.7 0 0 0 22 9.7C22 5.9 17.5 3 12 3zM6.5 12a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg></span>Тема</h2>
+  <div class="tiles" id="themes">
+    <button class="tile t-black" data-theme="black"><span class="pv"><i></i><i></i><i></i>
+      <svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12 2C7.03 2 3 5.8 3 10.5c0 2.7 1.3 5.05 3.35 6.6V20a1 1 0 0 0 1 1h1.4v-2h1.5v2h3.5v-2h1.5v2h1.4a1 1 0 0 0 1-1v-2.9C19.7 15.55 21 13.2 21 10.5 21 5.8 16.97 2 12 2ZM6.3 11a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0ZM13.1 11a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0ZM12 13.6l-1.2 2.2h2.4Z"/></svg></span>
+      <span class="nm"><b>Чёрная</b><small>Нуар · черепа</small></span></button>
+    <button class="tile t-violet" data-theme="violet"><span class="pv"><i></i><i></i><i></i>
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg></span>
+      <span class="nm"><b>Фиолетовая</b><small>Неон</small></span></button>
+    <button class="tile t-green" data-theme="green"><span class="pv"><i></i><i></i><i></i>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6.5 3.5h11l4 5.5L12 20.5 2.5 9z"/><path d="M2.5 9h19M12 20.5L8.5 9l3.5-5.5L15.5 9z"/></svg></span>
+      <span class="nm"><b>Зелёная</b><small>Изумруд</small></span></button>
+    <button class="tile t-classic" data-theme="classic"><span class="pv"><i></i><i></i><i></i>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+      <span class="nm"><b>Классика</b><small>Сайт как есть</small></span></button>
   </div>
-  <div class="hint">Делает AlphaDate тёмным в цвете темы: фон, текст, рамки, иконки, шапку и кнопки. Рассчитано на обычный светлый сайт, без тёмного режима Chrome. «Классика» — сайт как есть.</div>
-  <h1 style="margin-top:12px">✨ Эффект</h1>
-  <div class="themes" id="effects">
-    <button data-fx="none" class="secondary">Без эффекта</button>
-    <button data-fx="snow" style="background:#334155;color:#fff">❄ Снег</button>
-    <button data-fx="hearts" style="background:#9d174d;color:#fff">💗 Сердечки</button>
-    <button data-fx="sparkles" style="background:#92400e;color:#fff">✨ Блёстки</button>
-    <button data-fx="aurora" style="background:linear-gradient(90deg,#4c1d95,#0e7490);color:#fff">🌌 Сияние</button>
-    <button data-fx="bubbles" style="background:#155e75;color:#fff">🫧 Пузыри</button>
-    <button data-fx="fireflies" style="background:linear-gradient(90deg,#3f2d0c,#854d0e);color:#fff">🌟 Светлячки</button>
+</section>
+
+<section class="card">
+  <h2><span class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 2.5l1.9 5.6 5.6 1.9-5.6 1.9L11 17.5l-1.9-5.6L3.5 10l5.6-1.9z"/><path d="M18.5 14l.85 2.15L21.5 17l-2.15.85L18.5 20l-.85-2.15L15.5 17l2.15-.85z"/></svg></span>Эффект</h2>
+  <div class="chips" id="effects">
+    <button class="chip" data-fx="none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>Без</button>
+    <button class="chip" data-fx="auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9"/><path d="M15 3v3M15 12v3M9 6h3M18 6h3M12.5 3.5l1.5 1.5M17.5 8.5L16 7M17.5 3.5L16 5"/></svg>Под тему</button>
+    <button class="chip" data-fx="skulls"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12 2C7.03 2 3 5.8 3 10.5c0 2.7 1.3 5.05 3.35 6.6V20a1 1 0 0 0 1 1h1.4v-2h1.5v2h3.5v-2h1.5v2h1.4a1 1 0 0 0 1-1v-2.9C19.7 15.55 21 13.2 21 10.5 21 5.8 16.97 2 12 2ZM6.3 11a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0ZM13.1 11a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0ZM12 13.6l-1.2 2.2h2.4Z"/></svg>Черепа</button>
+    <button class="chip" data-fx="sparkles"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg>Искры</button>
+    <button class="chip" data-fx="fireflies"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="3.2"/><circle cx="5" cy="6.5" r="1.7" opacity=".7"/><circle cx="19" cy="7.5" r="1.3" opacity=".55"/><circle cx="17.5" cy="18" r="1.8" opacity=".75"/><circle cx="6" cy="17.5" r="1.2" opacity=".5"/></svg>Светлячки</button>
+    <button class="chip" data-fx="hearts"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.6-9.6-9.2C.9 8 2.8 4 6.6 4c2.2 0 3.9 1.2 5.4 3.1C13.5 5.2 15.2 4 17.4 4c3.8 0 5.7 4 4.2 7.3-2.1 4.6-9.6 9.2-9.6 9.2z"/></svg>Сердечки</button>
+    <button class="chip" data-fx="snow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5"/></svg>Снег</button>
+    <button class="chip" data-fx="aurora"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 15c3-4 6-4 10 0s7 4 10 0"/><path d="M2 9c3-4 6-4 10 0s7 4 10 0" opacity=".6"/></svg>Сияние</button>
   </div>
-  <div class="hint">Эффекты не мешают нажимать на сайт и не попадают на скрины в Telegram.</div>
-  <hr>
-  <h1>🐦 AlphaDate — звук сообщений</h1>
+  <div class="hint">Эффекты не мешают нажимать на сайт и не попадают на скрины в Telegram. «Под тему»: черепа для чёрной, искры для фиолетовой, светлячки для зелёной.</div>
+</section>
 
-  <label><input type="checkbox" id="enabled"> Включено</label>
-  <label><input type="checkbox" id="desktop"> Уведомление на рабочем столе</label>
-  <label>Громкость <input type="range" id="volume" min="0" max="100"> <span id="volVal"></span></label>
-
-  <label><input type="radio" name="sound" value="bird"> Птичка (встроенный)</label>
-  <label><input type="radio" name="sound" value="custom"> Свой файл: <span id="fileName">не выбран</span></label>
-  <div class="hint">Можно загрузить любой mp3/wav, например звук Samsung, скачанный себе на компьютер.</div>
-
+<details class="card">
+  <summary><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></span>Звук сообщений</summary>
+  <label class="sw"><input type="checkbox" id="enabled"> Включено</label>
+  <label class="sw"><input type="checkbox" id="desktop"> Уведомление на рабочем столе</label>
+  <div class="vol">Громкость <input type="range" id="volume" min="0" max="100"> <span id="volVal"></span></div>
+  <label class="sw"><input type="radio" name="sound" value="bird"> Птичка (встроенный)</label>
+  <label class="sw"><input type="radio" name="sound" value="custom"> Свой файл: <span id="fileName">не выбран</span></label>
   <div class="row">
-    <button class="secondary" id="pick">Выбрать файл…</button>
-    <button id="test">▶ Проверить</button>
+    <button class="b secondary" id="pick">Выбрать файл…</button>
+    <button class="b" id="test">Проверить</button>
   </div>
   <input type="file" id="file" accept="audio/*">
+  <div class="hint">Любой mp3 или wav до 5 МБ.</div>
+</details>
 
-  <hr>
-  <h1>🤖 DeepSeek — ответы по теме чата</h1>
-  <div class="field"><span>API-ключ</span>
-    <input type="password" id="dsKey" placeholder="sk-... (или в config.local.json)">
-  </div>
+<details class="card">
+  <summary><span class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 2.5l1.9 5.6 5.6 1.9-5.6 1.9L11 17.5l-1.9-5.6L3.5 10l5.6-1.9z"/></svg></span>ИИ (DeepSeek)</summary>
+  <div class="field"><span>API-ключ</span><input type="password" id="dsKey" placeholder="sk-… (или в config.local.json)"></div>
   <div class="field"><span>Модель</span>
     <select id="dsModel">
       <option value="deepseek-chat">deepseek-chat (быстрее)</option>
       <option value="deepseek-reasoner">deepseek-reasoner (умнее)</option>
     </select>
   </div>
-  <div class="field"><span>Тон ответов</span>
-    <input type="text" id="dsTone" placeholder="тёплый, флиртующий, живой">
-  </div>
-  <div class="field"><span>Язык ответа</span>
-    <input type="text" id="dsLang" placeholder="русский (сайт сам переведёт)">
-  </div>
+  <div class="field"><span>Тон ответов</span><input type="text" id="dsTone" placeholder="тёплый, флиртующий, живой"></div>
+  <div class="field"><span>Язык ответа</span><input type="text" id="dsLang" placeholder="русский (сайт сам переведёт)"></div>
   <div class="field"><span>О себе (для инвайтов)</span>
-    <textarea id="dsAbout" rows="3" placeholder="Напр.: Яна, 32, из Киева, люблю путешествия и готовку, ищу серьёзные отношения…" style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;border:1px solid #cdd9e4;border-radius:6px;font:13px system-ui,sans-serif;resize:vertical;"></textarea>
+    <textarea id="dsAbout" rows="3" placeholder="Напр.: Яна, 32, из Киева, люблю путешествия и готовку…"></textarea></div>
+  <div class="field"><span>Мои примеры (по одному на строку)</span>
+    <textarea id="myExamples" rows="6" placeholder="шанс: Уоррен, почти 50 лет со звуком… Пустите меня в студию?&#10;чат: Ты так серьёзно это сказал, что я улыбнулась. Можно…?&#10;молчит: Составишь мне компанию хоть на одно из двух?"></textarea>
+    <div class="hint">Сообщения, которые тебе нравятся и на которые отвечают. <b>шанс:</b> первое сообщение, <b>чат:</b> ответ ему, <b>молчит:</b> когда он не отвечает.</div>
   </div>
-  <div class="field"><span>Мои примеры (по одному сообщению на строку)</span>
-    <textarea id="myExamples" rows="7" placeholder="шанс: Уоррен, почти 50 лет со звуком… Пустите меня в студию?&#10;чат: Ты так серьёзно это сказал, что я улыбнулась. Можно…?&#10;молчит: Составишь мне компанию хоть на одно из двух?" style="width:100%;box-sizing:border-box;padding:7px 9px;margin-top:4px;border:1px solid #cdd9e4;border-radius:6px;font:12px system-ui,sans-serif;resize:vertical;"></textarea>
-    <div class="hint">Вставь сообщения, которые нравятся тебе и на которые мужчины отвечают. Начало строки «шанс:» — первое сообщение, «чат:» — ответ ему, «молчит:» — когда он не отвечает. ИИ пишет в этом стиле.</div>
-  </div>
-  <div class="hint">Ключ берётся на platform.deepseek.com. Хранится только у вас в браузере.
-  На AlphaDate появится кнопка внизу справа, она подстраивается под раздел:
-  «ИИ ответ» в чатах (по истории переписки), «ИИ инвайт» в «Шанс» (по профилю мужчины),
-  а в «Сендере» — «ИИ инвайт» на вкладке Chat и «ИИ письмо» на вкладке Letters (письмо о себе 300+ символов).
-  🔴 на кнопке = «красный» бесплатник (для него включается отдельная стратегия). Поле «О себе» используется в инвайтах и письмах.
-  Клик — сгенерировать, правый клик — добавить подсказку. Текст вставляется в поле, отправляете/сохраняете вы сами.</div>
-  <div class="row">
-    <button id="dsSave">Сохранить ключ</button>
-  </div>
-  <div class="hint" id="dsStatus"></div>
+  <div class="row"><button class="b" id="dsSave">Сохранить</button></div>
+  <div class="status" id="dsStatus"></div>
+  <div class="hint">Ключ хранится только у тебя в браузере. Кнопка ИИ сама подстраивается под раздел: ответ в чатах, инвайт в «Шансе», письмо в «Сендере». Красная точка на кнопке: «красный» бесплатник.</div>
+</details>
 
-  <hr>
-  <h1>📨 Telegram-подтверждение</h1>
-  <label><input type="checkbox" id="tgPilot"> <b>Автопилот</b>: сам выбирает мужчину и шлёт заготовку в Telegram</label>
-  <label><input type="checkbox" id="pilotSkipDead"> Пропускать тех, кто давно не заходил или молчит на 3+ сообщения</label>
-  <label><input type="checkbox" id="tgApprove"> Спрашивать в Telegram при нажатии кнопки ИИ</label>
-  <label><input type="checkbox" id="tgAuto"> Авто-ответ только в открытом чате</label>
-  <div class="field"><span>Токен бота</span>
-    <input type="password" id="tgToken" placeholder="токен от @BotFather (или в config.local.json)">
-  </div>
-  <div class="field"><span>Мой chat_id (если «Подключить» не находит)</span>
-    <input type="text" id="tgChatIdInput" placeholder="например 123456789">
-  </div>
+<details class="card">
+  <summary><span class="ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.4 4.2L2.9 11.3c-1.2.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.5zM9.4 14l8.4-5.3c.4-.2.8-.1.5.2l-7 6.4-.3 3.1z"/></svg></span>Telegram и автопилот</summary>
+  <label class="sw"><input type="checkbox" id="tgPilot"> <b>Автопилот</b></label>
+  <label class="sw"><input type="checkbox" id="pilotSkipDead"> Пропускать давно молчащих</label>
+  <label class="sw"><input type="checkbox" id="tgApprove"> Спрашивать в Telegram при нажатии ИИ</label>
+  <label class="sw"><input type="checkbox" id="tgAuto"> Авто-ответ только в открытом чате</label>
+  <div class="field"><span>Токен бота</span><input type="password" id="tgToken" placeholder="токен от @BotFather (или в config.local.json)"></div>
+  <div class="field"><span>Мой chat_id</span><input type="text" id="tgChatIdInput" placeholder="например 123456789"></div>
   <div class="row">
-    <button class="secondary" id="tgConnect">Подключить</button>
-    <button id="tgTest">Тест</button>
+    <button class="b secondary" id="tgConnect">Подключить</button>
+    <button class="b" id="tgTest">Тест</button>
   </div>
-  <div class="row">
-    <button class="secondary" id="pilotReset">Начать круг заново</button>
-  </div>
-  <div class="hint" id="tgStatus"></div>
-  <div class="hint">Как подключить: открой бота в Telegram, нажми Start (отправь /start), затем здесь «Подключить».<br>
-  <b>Автопилот</b> берёт сначала тех, кто только что тебе написал, потом идёт с самого низа «Все чаты» вверх,
-  по тем, кому сегодня ещё не писали. На каждого шлёт скрин + заготовку с кнопками «✅ / 🔄 / ❌» и ждёт тебя до 10 минут.
-  По «✅» переводит и отправляет на сайте. Управление из Telegram: /go, /stop, /status.<br>
-  Держи вкладку AlphaDate открытой и впереди (в своём окне): в фоне Chrome замедляет вкладку, а скрин снимается только с видимой.</div>
+  <div class="row"><button class="b secondary" id="pilotReset">Начать круг заново</button></div>
+  <div class="status" id="tgStatus"></div>
+  <div class="hint">Открой бота, нажми Start, затем «Подключить». Автопилот берёт сначала тех, кто только что написал, потом идёт снизу вверх по «Все чаты». Каждую заготовку присылает в Telegram с кнопками ✅ 🔄 ❌. Команды: /go, /stop, /status. Держи вкладку AlphaDate открытой и впереди.</div>
+</details>
 
-  <script src="popup.js"></script>
+<script src="popup.js"></script>
 </body>
 </html>

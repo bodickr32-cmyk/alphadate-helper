@@ -790,14 +790,17 @@
   // ===================== Темы: панель + перекраска синих элементов сайта =====================
   // Тёмные темы: светлый сайт становится тёмным в цвете темы (фон, текст, рамки, иконки).
   const THEMES = {
-    classic: { hue: null, bg: '#1c1d22', border: '#2f3442', head: 'linear-gradient(90deg,#1f2f6b,#4a1d6b)', btn: 'linear-gradient(90deg,#3b3fd8,#a21c86)', accent: '#6d5dfc' },
-    black:   { hue: 0, sat: 0, bg: '#0b0b0d', border: '#2a2a2f', head: 'linear-gradient(90deg,#000,#26262b)', btn: 'linear-gradient(90deg,#52525b,#27272a)', accent: '#e4e4e7' },
-    violet:  { hue: 270, bg: '#1d1726', border: '#3a2d52', head: 'linear-gradient(90deg,#3b1d6b,#6b1d5e)', btn: 'linear-gradient(90deg,#7c3aed,#c026d3)', accent: '#a855f7' },
-    rose:    { hue: 335, bg: '#24161d', border: '#4d2738', head: 'linear-gradient(90deg,#6b1d45,#9d174d)', btn: 'linear-gradient(90deg,#db2777,#f43f5e)', accent: '#f472b6' },
-    ocean:   { hue: 182, bg: '#13201f', border: '#1f4144', head: 'linear-gradient(90deg,#0f4c5c,#115e59)', btn: 'linear-gradient(90deg,#0891b2,#14b8a6)', accent: '#2dd4bf' },
-    emerald: { hue: 150, bg: '#141f18', border: '#24432f', head: 'linear-gradient(90deg,#14532d,#166534)', btn: 'linear-gradient(90deg,#16a34a,#65a30d)', accent: '#4ade80' },
-    gold:    { hue: 32,  bg: '#211b13', border: '#4a3a22', head: 'linear-gradient(90deg,#5b3a0f,#7c2d12)', btn: 'linear-gradient(90deg,#d97706,#ea580c)', accent: '#fbbf24' }
+    classic: { hue: null, bg1: '#1c1e2a', bg2: '#11121a', btn: 'linear-gradient(135deg,#6366f1,#a855f7)', accent: '#7c83ff', accent2: '#c084fc', glyph: 'spark', fx: 'sparkles' },
+    black:   { hue: 0, sat: 0, accHue: 350, accSat: 0.78, bg1: '#151517', bg2: '#060607', btn: 'linear-gradient(135deg,#e11d48,#7f1d1d)', accent: '#e11d48', accent2: '#7f1d1d', glyph: 'skull', fx: 'skulls' },
+    violet:  { hue: 272, accHue: 284, bg1: '#21163a', bg2: '#0f0a1c', btn: 'linear-gradient(135deg,#8b5cf6,#d946ef)', accent: '#a855f7', accent2: '#ec4899', glyph: 'spark', fx: 'sparkles' },
+    green:   { hue: 152, accHue: 145, bg1: '#0f2419', bg2: '#06110b', btn: 'linear-gradient(135deg,#22c55e,#0d9488)', accent: '#22c55e', accent2: '#14b8a6', glyph: 'gem', fx: 'fireflies' }
   };
+  // Старые темы из прошлых версий.
+  const THEME_ALIAS = { rose: 'violet', gold: 'violet', ocean: 'green', emerald: 'green' };
+  let accHue = null, accSat = 1, curTheme = 'classic';
+  function tintA(s, l, a) {
+    return 'hsla(' + accHue + ',' + Math.round(Math.min(1, s) * accSat * 100) + '%,' + (Math.round(l * 1000) / 10) + '%,' + a + ')';
+  }
   let themeHue = null;
   let themeSat = 1;
   let themeObserver = null;
@@ -827,7 +830,7 @@
     const accent = h >= 170 && h <= 250 && s >= 0.25 && l >= 0.1 && l <= 0.8; // синие/бирюзовые акценты сайта
     const dim = themeSat ? 1 : 0.75; // чёрная тема темнее
     if (prop === 'background-color') {
-      if (accent) return tint(s, themeSat ? l : Math.min(l, 0.3), c.a);
+      if (accent) return tintA(Math.max(s, 0.55), Math.min(Math.max(l, 0.26), 0.4), c.a);
       if (l > 0.8 && s < 0.3) return tint(0.3, (0.07 + (l - 0.8) * 0.5) * dim, c.a);       // белые и светлые поверхности
       if (l > 0.8) {
         // Светлые цветные: его пузыри почти белые (l≈0.97) -> тёмные; твои голубые (l≈0.89) -> светлее и в цвете темы.
@@ -839,28 +842,31 @@
       return null;
     }
     if (prop === 'border-color') {
-      if (accent) return tint(s, l, c.a);
+      if (accent) return tintA(Math.max(s, 0.5), Math.min(Math.max(l, 0.3), 0.5), c.a);
       if (l > 0.6 || s < 0.3) return tint(0.25, 0.26 * (themeSat ? 1 : 0.9), c.a);
       return null;
     }
     // Текст и иконки: тёмное -> светлое, синие акценты -> светлый оттенок темы.
-    if (accent && s >= 0.45) return tint(Math.max(s, 0.5), Math.max(l, 0.66), c.a);
+    if (accent && s >= 0.45) return tintA(Math.max(s, 0.6), Math.max(l, 0.7), c.a);
     if (s < 0.45 && l < 0.8) return tint(0.12, 0.93 - l * 0.35, c.a);
     return null;
   }
   // Перекраска через стили: читаем правила сайта и подкладываем свои тёмные с !important.
   // Так новые элементы, всплывашки, наведение и загрузка сразу тёмные, без белой вспышки.
   function applyTheme(name) {
-    const t = THEMES[name] || THEMES.classic;
+    name = THEME_ALIAS[name] || name;
+    if (!THEMES[name]) name = 'classic';
+    curTheme = name;
+    const t = THEMES[name];
     const root = document.documentElement;
-    root.style.setProperty('--ads-bg', t.bg);
-    root.style.setProperty('--ads-border', t.border);
-    root.style.setProperty('--ads-head', t.head);
-    root.style.setProperty('--ads-btn', t.btn);
-    root.style.setProperty('--ads-accent', t.accent);
+    for (const k of ['bg1', 'bg2', 'btn', 'accent', 'accent2']) root.style.setProperty('--ads-' + k, t[k]);
+    const dock = document.getElementById('ads-dock');
+    if (dock) paintDockTheme(dock);
     restoreSite();
     themeHue = t.hue;
     themeSat = t.sat == null ? 1 : t.sat;
+    accHue = t.accHue == null ? t.hue : t.accHue;
+    accSat = t.accSat == null ? 1 : t.accSat;
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
     if (themeHue == null || !document.body) return;
     buildThemeCss();
@@ -1008,7 +1014,7 @@
 
   // ===================== Эффекты поверх сайта (не мешают кликам) =====================
   // Частицы на трёх планах глубины, со свечением из заранее нарисованных спрайтов, движение по времени.
-  let fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null, fxSprites = null, fxLast = 0, fxT = 0;
+  let fxChoice = 'none', fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null, fxSprites = null, fxLast = 0, fxT = 0;
   function fxAccent() { return getComputedStyle(document.documentElement).getPropertyValue('--ads-accent').trim() || '#a855f7'; }
   function fxRgb(hex) {
     const n = normColor(hex) || 'rgb(168,85,247)';
@@ -1032,22 +1038,35 @@
 #ads-aurora i:nth-child(1){width:65vmax;height:65vmax;left:-20vmax;top:-25vmax;filter:blur(80px);opacity:.42;
   background:radial-gradient(circle,var(--ads-accent,#a855f7) 0%,transparent 62%);animation:adsA1 28s ease-in-out infinite alternate}
 #ads-aurora i:nth-child(2){width:55vmax;height:55vmax;right:-22vmax;top:-12vmax;filter:blur(80px);opacity:.28;
-  background:radial-gradient(circle,#22d3ee 0%,transparent 62%);animation:adsA2 34s ease-in-out infinite alternate}
+  background:radial-gradient(circle,var(--ads-accent2,#22d3ee) 0%,transparent 62%);animation:adsA2 34s ease-in-out infinite alternate}
 #ads-aurora i:nth-child(3){width:60vmax;height:60vmax;left:18vw;bottom:-38vmax;filter:blur(90px);opacity:.32;
-  background:radial-gradient(circle,#d946ef 0%,transparent 62%);animation:adsA3 40s ease-in-out infinite alternate}
+  background:radial-gradient(circle,var(--ads-accent,#d946ef) 0%,transparent 62%);animation:adsA3 40s ease-in-out infinite alternate}
 #ads-aurora i:nth-child(4){width:150vw;height:26vh;left:-25vw;top:6vh;filter:blur(55px);opacity:.22;border-radius:50%;
-  background:linear-gradient(90deg,transparent 5%,var(--ads-accent,#a855f7) 30%,#2dd4bf 55%,#a78bfa 75%,transparent 95%);
+  background:linear-gradient(90deg,transparent 5%,var(--ads-accent,#a855f7) 30%,var(--ads-accent2,#2dd4bf) 55%,var(--ads-accent,#a78bfa) 75%,transparent 95%);
   transform:rotate(-7deg);animation:adsA4 22s ease-in-out infinite alternate}
 @keyframes adsA1{to{transform:translate(28vw,18vh) scale(1.25)}}
 @keyframes adsA2{to{transform:translate(-24vw,28vh) scale(.85)}}
 @keyframes adsA3{to{transform:translate(16vw,-24vh) scale(1.18)}}
 @keyframes adsA4{0%{transform:rotate(-7deg) translateY(0) scaleX(1)}50%{transform:rotate(-2deg) translateY(5vh) scaleX(1.12)}100%{transform:rotate(5deg) translateY(2vh) scaleX(.95)}}
 html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important}
-#ads-dock.fx-glow{animation:adsGlow 4s ease-in-out infinite}
-@keyframes adsGlow{0%,100%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 0 transparent}50%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 22px 1px var(--ads-accent,#6d5dfc)}}
 `;
     document.head.appendChild(css);
   }
+
+  // ---------- Иконки ----------
+  const SKULL_D = 'M12 2C7.03 2 3 5.8 3 10.5c0 2.7 1.3 5.05 3.35 6.6V20a1 1 0 0 0 1 1h1.4v-2h1.5v2h3.5v-2h1.5v2h1.4a1 1 0 0 0 1-1v-2.9C19.7 15.55 21 13.2 21 10.5 21 5.8 16.97 2 12 2ZM6.3 11a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0ZM13.1 11a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0-4.6 0ZM12 13.6l-1.2 2.2h2.4Z';
+  const GLYPHS = {
+    skull: '<svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="' + SKULL_D + '"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg>',
+    gem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6.5 3.5h11l4 5.5L12 20.5 2.5 9z"/><path d="M2.5 9h19M12 20.5L8.5 9l3.5-5.5L15.5 9z"/></svg>'
+  };
+  const ICONS = {
+    spark: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M11 2.5l1.9 5.6 5.6 1.9-5.6 1.9L11 17.5l-1.9-5.6L3.5 10l5.6-1.9z"/><path d="M18.5 14l.85 2.15L21.5 17l-2.15.85L18.5 20l-.85-2.15L15.5 17l2.15-.85z" opacity=".75"/></svg>',
+    play: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M7 4.6v14.8c0 .8.9 1.3 1.6.9l12-7.4c.6-.4.6-1.4 0-1.8l-12-7.4C7.9 3.3 7 3.8 7 4.6z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.2" height="16" rx="1.2"/><rect x="13.8" y="4" width="4.2" height="16" rx="1.2"/></svg>',
+    sliders: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+  };
 
   // ---------- Спрайты (рисуются один раз на тему) ----------
   function sprite(size, draw) {
@@ -1127,6 +1146,28 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
         g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); g.arc(h, h, r * 0.72, 0.15 * Math.PI, 0.42 * Math.PI); g.stroke();
       })
     };
+    if (name === 'skulls') {
+      const P = new Path2D(SKULL_D);
+      const mk = (blur) => sprite(128, (g, s) => {
+        const k = s / 24 * 0.6, o = (s - 24 * k) / 2;
+        g.translate(o, o); g.scale(k, k);
+        g.shadowColor = rgba(acc, 0.9); g.shadowBlur = blur;
+        const gr = g.createLinearGradient(0, 2, 0, 21);
+        gr.addColorStop(0, '#fbf8f1'); gr.addColorStop(0.55, '#d9d3c7'); gr.addColorStop(1, '#8a8276');
+        g.fillStyle = gr; g.fill(P, 'evenodd');
+        g.shadowBlur = 0;
+        for (const ex of [8.6, 15.4]) { // светящиеся глаза
+          const eg = g.createRadialGradient(ex, 11, 0, ex, 11, 2.3);
+          eg.addColorStop(0, rgba(mix(acc, WHITE, 0.35), 1)); eg.addColorStop(0.45, rgba(acc, 0.85)); eg.addColorStop(1, rgba(acc, 0));
+          g.fillStyle = eg; g.beginPath(); g.arc(ex, 11, 2.3, 0, 6.283); g.fill();
+        }
+      });
+      return {
+        skull: mk(22),
+        soft: sprite(128, (g) => { g.filter = 'blur(4px)'; g.drawImage(mk(0), 0, 0); }),
+        ember: glowDot(mix({ r: 255, g: 120, b: 50 }, acc, 0.35), 1, 32)
+      };
+    }
     if (name === 'fireflies') {
       const fly = (col) => sprite(64, (g, s) => {
         const h = s / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
@@ -1150,13 +1191,19 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     if (kind === 'snow') { p.y = initial ? rnd(-20, H) : rnd(-60, -10); p.size = 6 + z * 14; p.vy = 0.35 + z * 0.95; }
     else if (kind === 'hearts') { p.y = initial ? rnd(H * 0.2, H + 40) : H + rnd(20, 80); p.size = 22 + z * 40; p.vy = -(0.25 + z * 0.55); }
     else if (kind === 'bubbles') { p.y = initial ? rnd(H * 0.1, H + 40) : H + rnd(20, 80); p.size = 16 + z * 42; p.vy = -(0.3 + z * 0.7); }
+    else if (kind === 'skulls') {
+      p.ember = Math.random() < 0.74;
+      p.y = initial ? rnd(H * 0.1, H + 40) : H + rnd(20, 90);
+      if (p.ember) { p.size = 8 + z * 16; p.vy = -(0.45 + z * 0.9); p.flick = rnd(0.05, 0.12); }
+      else { p.size = 34 + z * 50; p.vy = -(0.18 + z * 0.35); p.rot = rnd(-0.3, 0.3); }
+    }
     else if (kind === 'sparkles') { p.y = rnd(0, H); p.life = rnd(70, 160); p.size = 26 + z * 50; p.rot = rnd(0, 1.57); p.gold = Math.random() < 0.6; }
     else if (kind === 'fireflies') { p.y = rnd(0, H); p.vx = rnd(-0.3, 0.3); p.vy = rnd(-0.3, 0.3); p.size = 26 + z * 44; p.warm = Math.random() < 0.55; p.sp = rnd(0.02, 0.05); }
     return p;
   }
   function fxCount(kind) {
     const area = innerWidth * innerHeight;
-    const per = { snow: 11000, hearts: 52000, bubbles: 60000, sparkles: 38000, fireflies: 42000 }[kind] || 50000;
+    const per = { skulls: 30000, snow: 11000, hearts: 52000, bubbles: 60000, sparkles: 38000, fireflies: 42000 }[kind] || 50000;
     return Math.max(10, Math.min(kind === 'snow' ? 140 : 45, Math.round(area / per)));
   }
   function fxFrame(now) {
@@ -1196,6 +1243,20 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
           sz *= 1 + Math.sin(fxT * 0.06 + p.ph) * 0.03;
           alpha *= (0.45 + 0.5 * p.z) * (fromBottom > 0.85 ? Math.max(0, (1 - fromBottom) / 0.15) : 1);
         }
+      } else if (fxName === 'skulls') {
+        p.y += p.vy * dt;
+        p.x += (Math.sin(fxT * 0.012 + p.ph) * (p.ember ? 0.6 : 0.3) + wind * 0.3) * dt;
+        if (p.y < -90) { fxParts[i] = newPart('skulls'); continue; }
+        alpha = Math.min(1, Math.max(0, (H + 40 - p.y) / (H * 0.18))) * Math.min(1, Math.max(0, p.y / (H * 0.35)));
+        if (p.ember) {
+          img = S.ember;
+          alpha *= (0.55 + 0.45 * Math.sin(fxT * p.flick + p.ph)) * (0.5 + 0.5 * p.z);
+        } else {
+          img = p.z < 0.5 ? S.soft : S.skull;
+          rot = p.rot + Math.sin(fxT * 0.01 + p.ph) * 0.18;
+          alpha *= 0.45 + 0.5 * p.z;
+        }
+        c.globalCompositeOperation = p.ember ? 'lighter' : 'source-over';
       } else if (fxName === 'sparkles') {
         const k = p.age / p.life;
         if (k >= 1) { fxParts[i] = newPart('sparkles'); continue; }
@@ -1247,7 +1308,10 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
   window.addEventListener('resize', sizeFx);
   function applyEffect(name) {
     stopFx();
-    fxName = name === 'snow' || name === 'hearts' || name === 'sparkles' || name === 'bubbles' || name === 'fireflies' || name === 'aurora' ? name : 'none';
+    if (name === 'bubbles') name = 'auto'; // убран в v2
+    fxChoice = name || 'none';
+    if (name === 'auto') name = (THEMES[curTheme] || THEMES.classic).fx;
+    fxName = ['skulls', 'snow', 'hearts', 'sparkles', 'fireflies', 'aurora'].includes(name) ? name : 'none';
     if (fxName === 'none' || !document.body) return;
     ensureFxCss();
     const d = document.getElementById('ads-dock'); if (d) d.classList.add('fx-glow');
@@ -1275,11 +1339,100 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
   chrome.storage.local.get('adsEffect').then((s) => applyEffect(s.adsEffect || 'none')).catch(() => {});
   chrome.storage.onChanged.addListener((ch) => {
     if ('adsEffect' in ch) applyEffect(ch.adsEffect.newValue || 'none');
-    else if ('adsTheme' in ch && fxName !== 'none') setTimeout(() => applyEffect(fxName), 60); // цвета эффекта под новую тему
+    else if ('adsTheme' in ch && fxChoice !== 'none') setTimeout(() => applyEffect(fxChoice), 60); // цвета эффекта под новую тему
   });
 
 
   // ===================== Панель расширения =====================
+  // Своя панель: перетаскивается за заголовок, место и «свёрнуто» запоминаются.
+  // Все правила панели с !important: стили сайта и перекраска темы её не трогают.
+  function importantCss(s) {
+    return s.replace(/([{;]\s*)([a-z-]+\s*:[^;{}]+?)(\s*)(?=[;}])/gi, (m, a, d, w) => (/!important/.test(d) ? m : a + d + ' !important' + w));
+  }
+  const DOCK_CSS = `
+#ads-dock{position:fixed;z-index:2147483646;width:268px;margin:0;padding:0;
+  background:linear-gradient(160deg,var(--ads-bg1,#1c1e2a) 0%,var(--ads-bg2,#11121a) 100%);
+  border:0;border-radius:18px;color:#ececf1;font:13px/1.35 "Segoe UI",system-ui,-apple-system,sans-serif;text-align:left;
+  box-shadow:0 22px 60px -12px rgba(0,0,0,.8),0 0 42px -16px var(--ads-accent,#7c83ff);
+  overflow:hidden;user-select:none;isolation:isolate;letter-spacing:normal;text-transform:none;text-shadow:none;filter:none}
+#ads-dock *{box-sizing:border-box;text-shadow:none;letter-spacing:normal}
+#ads-dock::before{content:"";position:absolute;inset:0;border-radius:18px;padding:1px;pointer-events:none;z-index:3;
+  background:linear-gradient(145deg,var(--ads-accent,#7c83ff),rgba(255,255,255,.06) 36%,rgba(255,255,255,.02) 64%,var(--ads-accent2,#c084fc));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.8}
+#ads-dock .ads-glow{position:absolute;width:230px;height:230px;right:-95px;top:-125px;border-radius:50%;pointer-events:none;z-index:0;
+  background:radial-gradient(circle,var(--ads-accent,#7c83ff) 0%,transparent 66%);opacity:.34}
+#ads-dock.fx-glow .ads-glow{animation:adsGlowPulse 6s ease-in-out infinite}
+#ads-dock .ads-wm{position:absolute;right:-16px;bottom:-20px;width:118px;height:118px;color:#fff;opacity:.055;transform:rotate(-14deg);pointer-events:none;z-index:0}
+#ads-dock .ads-wm svg{display:block;width:100%;height:100%}
+#ads-dock.set .ads-wm,#ads-dock.min .ads-wm{display:none}
+#ads-dock .ads-head{position:relative;z-index:1;display:flex;align-items:center;gap:10px;margin:0;padding:12px 10px 10px 12px;background:none;cursor:grab}
+#ads-dock .ads-head:active{cursor:grabbing}
+#ads-dock .ads-logo{width:32px;height:32px;flex:none;border-radius:10px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--ads-accent,#7c83ff),var(--ads-accent2,#c084fc));
+  box-shadow:0 6px 16px -6px var(--ads-accent,#7c83ff),inset 0 1px 0 rgba(255,255,255,.3)}
+#ads-dock .ads-logo svg{display:block;width:19px;height:19px}
+#ads-dock[data-theme=black] .ads-logo{background:linear-gradient(145deg,#2a2a30,#050506);color:#f4f1ea;
+  box-shadow:0 0 0 1px rgba(225,29,72,.6),0 6px 18px -4px rgba(225,29,72,.6)}
+#ads-dock .ads-title{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+#ads-dock .ads-title b{font-weight:700;font-size:14px;color:#fff}
+#ads-dock .ads-title small{font-size:11px;color:rgba(255,255,255,.5);margin-top:2px}
+#ads-dock .ads-ib{width:28px;height:28px;min-width:0;flex:none;display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:9px;
+  background:rgba(255,255,255,.06);color:rgba(255,255,255,.75);cursor:pointer;outline:none;box-shadow:none;transition:background .15s,color .15s}
+#ads-dock .ads-ib:hover{background:rgba(255,255,255,.13);color:#fff}
+#ads-dock .ads-ib svg{display:block;transition:transform .25s}
+#ads-dock.set .ads-gear{background:var(--ads-accent,#7c83ff);color:#fff}
+#ads-dock.min .ads-min svg{transform:rotate(180deg)}
+#ads-dock .ads-body{position:relative;z-index:1;margin:0;padding:2px 12px 12px;display:flex;flex-direction:column;gap:9px}
+#ads-dock .ads-stat{display:flex;align-items:center;gap:8px;min-height:18px}
+#ads-dock .ads-led{width:8px;height:8px;border-radius:50%;background:#52525b;flex:none}
+#ads-dock .ads-led.on{background:#22c55e;animation:adsPulse 1.6s infinite}
+#ads-dock .ads-status{flex:1;min-width:0;font-size:12px;color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ads-dock .ads-status b{color:#fff;font-weight:600}
+#ads-dock input#ads-ai-hint{display:block;width:100%;height:36px;margin:0;padding:0 12px;border:0;border-radius:11px;
+  background:rgba(0,0,0,.34);color:#f1f1f4;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);
+  font:12.5px "Segoe UI",system-ui,sans-serif;outline:none;user-select:text;transition:box-shadow .2s}
+#ads-dock input#ads-ai-hint::placeholder{color:rgba(255,255,255,.36);opacity:1}
+#ads-dock input#ads-ai-hint:focus{box-shadow:inset 0 0 0 1px var(--ads-accent,#7c83ff),0 0 0 3px rgba(255,255,255,.05)}
+#ads-dock .ads-row{display:flex;gap:8px}
+#ads-dock .ads-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;min-width:0;margin:0;padding:0 10px;
+  border:0;border-radius:12px;cursor:pointer;color:#fff;font:600 13px/1 "Segoe UI",system-ui,sans-serif;white-space:nowrap;outline:none;
+  position:relative;overflow:hidden;text-transform:none;transition:transform .12s,filter .2s,box-shadow .2s,background .2s}
+#ads-dock .ads-btn svg{display:block;flex:none}
+#ads-dock .ads-btn:hover{filter:brightness(1.1)}
+#ads-dock .ads-btn:active{transform:scale(.97)}
+#ads-dock .ads-btn:disabled{cursor:default;filter:saturate(.75)}
+#ads-dock #ads-ai-btn{background:var(--ads-btn,linear-gradient(135deg,#6366f1,#a855f7));
+  box-shadow:0 8px 20px -8px var(--ads-accent,#7c83ff),inset 0 1px 0 rgba(255,255,255,.22)}
+#ads-dock #ads-ai-btn::after{content:"";position:absolute;top:0;bottom:0;left:-70%;width:45%;pointer-events:none;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.32),transparent);transform:skewX(-20deg);transition:left .7s ease}
+#ads-dock #ads-ai-btn:hover::after{left:130%}
+#ads-dock #ads-pilot-btn{background:rgba(255,255,255,.06);color:#ececf1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.13)}
+#ads-dock #ads-pilot-btn:hover{background:rgba(255,255,255,.11)}
+#ads-dock #ads-pilot-btn.on{background:rgba(34,197,94,.16);color:#bbf7d0;box-shadow:inset 0 0 0 1px rgba(34,197,94,.65),0 0 18px -6px #22c55e}
+#ads-dock .ads-red{display:block;width:7px;height:7px;border-radius:50%;background:#ef4444;box-shadow:0 0 8px #ef4444;flex:none}
+#ads-dock .ads-spin{display:block;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:adsSpin .8s linear infinite;flex:none}
+#ads-dock .ads-settings{display:none;position:relative;z-index:1;border-top:1px solid rgba(255,255,255,.07)}
+#ads-dock.set{width:372px}
+#ads-dock.set .ads-settings{display:block}
+#ads-dock.min .ads-settings,#ads-dock.min .ads-body{display:none}
+#ads-dock.min{width:auto}
+#ads-dock.min .ads-head{padding:8px}
+#ads-dock.min .ads-title small{display:none}
+#ads-dock .ads-settings iframe{display:block;width:100%;margin:0;border:0;background:transparent;color-scheme:dark}
+`;
+  const DOCK_KEYFRAMES = `
+#ads-dock{right:18px;bottom:96px}
+@keyframes adsPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+@keyframes adsSpin{to{transform:rotate(360deg)}}
+@keyframes adsGlowPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}
+`;
+  function paintDockTheme(dock) {
+    const t = THEMES[curTheme] || THEMES.classic;
+    dock.dataset.theme = curTheme;
+    dock.querySelector('.ads-logo').innerHTML = GLYPHS[t.glyph];
+    dock.querySelector('.ads-wm').innerHTML = GLYPHS[t.glyph];
+  }
+
   // Своя панель: перетаскивается за заголовок, место и «свёрнуто» запоминаются.
   function getDock() {
     let dock = document.getElementById('ads-dock');
@@ -1287,95 +1440,65 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     if (!document.getElementById('ads-dock-css')) {
       const css = document.createElement('style');
       css.id = 'ads-dock-css';
-      css.textContent = `
-#ads-dock{position:fixed;z-index:2147483646;right:18px;bottom:96px;width:250px;background:var(--ads-bg,#1c1d22);
-  border:1px solid var(--ads-border,#2f3442);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);
-  font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#dfe3ea;overflow:hidden;user-select:none}
-#ads-dock .ads-head{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 12px;cursor:grab;
-  background:var(--ads-head,linear-gradient(90deg,#1f2f6b,#4a1d6b));}
-#ads-dock .ads-head:active{cursor:grabbing}
-#ads-dock .ads-title{flex:1;font-weight:700;font-size:13px;letter-spacing:.2px;color:#fff}
-#ads-dock .ads-led{width:8px;height:8px;border-radius:50%;background:#6b7280;flex:none}
-#ads-dock .ads-led.on{background:#22c55e;box-shadow:0 0 0 0 rgba(34,197,94,.7);animation:adsPulse 1.6s infinite}
-@keyframes adsPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.6)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
-#ads-dock .ads-min,#ads-dock .ads-gear{background:none;border:0;color:#cfd6ff;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
-#ads-dock .ads-gear{font-size:15px;opacity:.85}
-#ads-dock .ads-gear:hover,#ads-dock .ads-min:hover{opacity:1;color:#fff}
-#ads-dock.set .ads-gear{color:var(--ads-accent,#6d5dfc);opacity:1}
-#ads-dock .ads-settings{display:none;border-top:1px solid var(--ads-border,#2f3442)}
-#ads-dock.set{width:340px}
-#ads-dock.set .ads-settings{display:block}
-#ads-dock.min .ads-settings{display:none}
-#ads-dock .ads-settings iframe{display:block;width:100%;border:0;background:transparent}
-#ads-dock .ads-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
-#ads-dock.min .ads-body{display:none}
-#ads-dock.min{width:auto}
-#ads-dock .ads-status{font-size:12px;color:#9aa3b2;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ads-dock .ads-status b{color:#dfe3ea;font-weight:600}
-#ads-dock input#ads-ai-hint{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #343a48;border-radius:8px;
-  background:#121318;color:#e5e7eb;font:12px system-ui,sans-serif;outline:none;user-select:text}
-#ads-dock input#ads-ai-hint:focus{border-color:var(--ads-accent,#6d5dfc)}
-#ads-dock .ads-row{display:flex;gap:8px}
-#ads-dock .ads-btn{flex:1;padding:9px 8px;border:0;border-radius:10px;cursor:pointer;color:#fff;
-  font:600 13px system-ui,sans-serif;white-space:nowrap;transition:filter .15s,transform .05s}
-#ads-dock .ads-btn:hover{filter:brightness(1.12)}
-#ads-dock .ads-btn:active{transform:translateY(1px)}
-#ads-dock .ads-btn:disabled{opacity:.6;cursor:default}
-#ads-dock #ads-ai-btn{background:var(--ads-btn,linear-gradient(90deg,#3b3fd8,#a21c86))}
-#ads-dock #ads-pilot-btn{background:#2a2e39;border:1px solid #3a4050}
-#ads-dock #ads-pilot-btn.on{background:#14532d;border-color:#22c55e}
-`;
+      css.textContent = importantCss(DOCK_CSS) + DOCK_KEYFRAMES;
       document.head.appendChild(css);
     }
     dock = document.createElement('div');
     dock.id = 'ads-dock';
+    dock.className = 'notranslate';
+    dock.setAttribute('translate', 'no'); // переводчик сайта не трогает надписи панели
     if (fxName !== 'none') dock.classList.add('fx-glow');
-    dock.innerHTML = '<div class="ads-head"><span class="ads-led"></span><span class="ads-title">AlphaDate · ИИ</span>' +
-      '<button class="ads-gear" type="button" title="Настройки и темы">⚙</button>' +
-      '<button class="ads-min" type="button" title="Свернуть / развернуть">–</button></div>' +
-      '<div class="ads-body"><div class="ads-status"></div><div class="ads-slot-hint"></div><div class="ads-row"></div></div>' +
+    dock.innerHTML = '<div class="ads-glow"></div><div class="ads-wm"></div>' +
+      '<div class="ads-head"><span class="ads-logo"></span>' +
+      '<span class="ads-title"><b>AlphaDate</b><small>ИИ-ассистент</small></span>' +
+      '<button class="ads-ib ads-gear" type="button" title="Настройки и темы">' + ICONS.sliders + '</button>' +
+      '<button class="ads-ib ads-min" type="button" title="Свернуть / развернуть">' + ICONS.chevron + '</button></div>' +
+      '<div class="ads-body"><div class="ads-stat"><span class="ads-led"></span><div class="ads-status"></div></div>' +
+      '<div class="ads-slot-hint"></div><div class="ads-row"></div></div>' +
       '<div class="ads-settings"></div>';
+    paintDockTheme(dock);
     document.body.appendChild(dock);
 
     // Сохранённое место и свёрнутость.
     chrome.storage.local.get(['dockPos', 'dockMin']).then((st) => {
-      if (st.dockPos) placeDock(dock, st.dockPos.left, st.dockPos.top);
       if (st.dockMin) dock.classList.add('min');
-      dock.querySelector('.ads-min').textContent = dock.classList.contains('min') ? '+' : '–';
+      if (st.dockPos) placeDock(dock, st.dockPos.left, st.dockPos.top);
     }).catch(() => {});
+    const keepOnScreen = () => {
+      const p = dock.getBoundingClientRect();
+      if (dock.style.left || p.top < 4 || p.bottom > window.innerHeight - 4) placeDock(dock, p.left, p.top);
+    };
     dock.querySelector('.ads-min').addEventListener('click', (e) => {
       e.stopPropagation();
       const min = dock.classList.toggle('min');
       if (min) dock.classList.remove('set');
-      e.target.textContent = min ? '+' : '–';
       chrome.storage.local.set({ dockMin: min });
+      keepOnScreen();
     });
 
-    // Шестерёнка: открывает/закрывает все настройки расширения прямо в панели.
+    // Кнопка настроек: открывает/закрывает все настройки расширения прямо в панели.
     dock.querySelector('.ads-gear').addEventListener('click', (e) => {
       e.stopPropagation();
       const box = dock.querySelector('.ads-settings');
       if (!box.firstChild) {
         const fr = document.createElement('iframe');
         fr.src = chrome.runtime.getURL('popup.html?embed=1');
+        fr.setAttribute('allowtransparency', 'true');
         box.appendChild(fr);
       }
-      box.firstChild.style.height = Math.max(260, Math.min(520, window.innerHeight - 220)) + 'px';
+      box.firstChild.style.height = Math.max(280, Math.min(560, window.innerHeight - 200)) + 'px';
       if (dock.classList.contains('min')) {
         dock.classList.remove('min');
-        dock.querySelector('.ads-min').textContent = '–';
         chrome.storage.local.set({ dockMin: false });
       }
       dock.classList.toggle('set');
-      // Чтобы панель с настройками целиком помещалась на экране.
-      const p = dock.getBoundingClientRect();
-      if (dock.style.left || p.top < 4 || p.bottom > window.innerHeight - 4) placeDock(dock, p.left, p.top);
+      keepOnScreen(); // панель с настройками целиком на экране
     });
 
     // Перетаскивание за заголовок.
     const head = dock.querySelector('.ads-head');
     head.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.ads-min, .ads-gear')) return;
+      if (e.target.closest('.ads-ib')) return;
       e.preventDefault();
       const r = dock.getBoundingClientRect();
       const dx = e.clientX - r.left, dy = e.clientY - r.top;
@@ -1395,6 +1518,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     });
 
     setInterval(updateDockStatus, 1500);
+    updateDockStatus();
     return dock;
   }
   function placeDock(dock, left, top) {
@@ -1420,7 +1544,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
   function updatePilotBtn() {
     const b = document.getElementById('ads-pilot-btn');
     if (!b) return;
-    b.textContent = pilot.running ? '⏸ Стоп' : '▶ Автопилот';
+    b.innerHTML = pilot.running ? ICONS.pause + '<span>Стоп</span>' : ICONS.play + '<span>Автопилот</span>';
     b.classList.toggle('on', pilot.running);
     updateDockStatus();
   }
@@ -1442,8 +1566,17 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     const btn = document.createElement('button');
     btn.id = 'ads-ai-btn';
     btn.type = 'button';
-    btn.textContent = '🤖 ИИ';
     btn.className = 'ads-btn';
+    let aiKey = '';
+    const paintAi = (text, busy) => {
+      const red = !busy && detectFreeUser();
+      const k = text + '|' + !!busy + '|' + red;
+      if (k === aiKey) return;
+      aiKey = k;
+      btn.innerHTML = (busy ? '<span class="ads-spin"></span>' : ICONS.spark) + '<span>' + text + '</span>' +
+        (red ? '<i class="ads-red" title="Красный бесплатник"></i>' : '');
+    };
+    paintAi('ИИ');
     btn.title = 'Написать заготовку в поле ввода (сама не отправляет)';
 
     // Поле подсказки (что учесть в ответе) — раскрывается по правому клику.
@@ -1461,7 +1594,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
       btn.disabled = true;
       try {
         // Сначала подтягиваем историю прокруткой вверх, потом читаем.
-        btn.textContent = '… читаю чат';
+        paintAi('Читаю чат', true);
         await autoScrollHistory();
 
         const ctx = collectContext();
@@ -1469,7 +1602,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
           alert('Не удалось прочитать переписку.'); return;
         }
 
-        btn.textContent = '… думаю';
+        paintAi('Думаю', true);
         const res = await chrome.runtime.sendMessage(await dsRequestFull(ctx, hint.value.trim()));
         if (!res || !res.ok) throw new Error(res ? res.error : 'нет ответа');
         setInputValue(input, res.text);
@@ -1488,7 +1621,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
           alert('DeepSeek: ' + m);
         }
       } finally {
-        btn.textContent = btnLabel();
+        paintAi(btnLabel());
         btn.disabled = false;
       }
     }
@@ -1496,21 +1629,18 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     // Подпись кнопки: раздел + красный индикатор для бесплатника.
     function btnLabel() {
       const s = detectSection();
-      if (s === 'sender') {
-        return '🤖 ' + (detectSenderTab() === 'letter' ? 'ИИ письмо' : 'ИИ инвайт');
-      }
-      const dot = detectFreeUser() ? '🔴 ' : '🤖 ';
-      return dot + (s === 'chance' ? 'ИИ инвайт' : 'ИИ ответ');
+      if (s === 'sender') return detectSenderTab() === 'letter' ? 'ИИ письмо' : 'ИИ инвайт';
+      return s === 'chance' ? 'ИИ инвайт' : 'ИИ ответ';
     }
     setInterval(() => {
       if (btn.disabled) return;
-      btn.textContent = btnLabel();
+      paintAi(btnLabel());
     }, 1500);
 
     btn.addEventListener('click', generate);
     hint.addEventListener('keydown', (e) => { if (e.key === 'Enter') generate(); });
 
-    btn.textContent = btnLabel();
+    paintAi(btnLabel());
     const dock = getDock();
     dock.querySelector('.ads-row').appendChild(btn);
     dock.querySelector('.ads-slot-hint').appendChild(hint);

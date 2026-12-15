@@ -120,17 +120,23 @@ $('tgTest').onclick = async () => {
 };
 
 // ---------- Тема ----------
+const THEME_ALIAS = { rose: 'violet', gold: 'violet', ocean: 'green', emerald: 'green' };
 async function loadTheme() {
   const { adsTheme, adsEffect } = await chrome.storage.local.get(['adsTheme', 'adsEffect']);
-  document.querySelectorAll('#themes button').forEach((b) => b.classList.toggle('on', b.dataset.theme === (adsTheme || 'classic')));
-  document.querySelectorAll('#effects button').forEach((b) => b.classList.toggle('on', b.dataset.fx === (adsEffect || 'none')));
+  let t = THEME_ALIAS[adsTheme] || adsTheme || 'classic';
+  if (!['classic', 'black', 'violet', 'green'].includes(t)) t = 'classic';
+  const fx = adsEffect === 'bubbles' ? 'auto' : (adsEffect || 'none');
+  document.documentElement.dataset.theme = t; // окно настроек в цветах темы
+  document.querySelectorAll('#themes .tile').forEach((b) => b.classList.toggle('on', b.dataset.theme === t));
+  document.querySelectorAll('#effects .chip').forEach((b) => b.classList.toggle('on', b.dataset.fx === fx));
 }
-document.querySelectorAll('#effects button').forEach((b) => {
-  b.onclick = async () => { await chrome.storage.local.set({ adsEffect: b.dataset.fx }); loadTheme(); };
+document.querySelectorAll('#effects .chip').forEach((b) => {
+  b.onclick = () => chrome.storage.local.set({ adsEffect: b.dataset.fx });
 });
-document.querySelectorAll('#themes button').forEach((b) => {
-  b.onclick = async () => { await chrome.storage.local.set({ adsTheme: b.dataset.theme }); loadTheme(); };
+document.querySelectorAll('#themes .tile').forEach((b) => {
+  b.onclick = () => chrome.storage.local.set({ adsTheme: b.dataset.theme });
 });
+chrome.storage.onChanged.addListener((ch) => { if ('adsTheme' in ch || 'adsEffect' in ch) loadTheme(); });
 
 load();
 loadDeepseek();
