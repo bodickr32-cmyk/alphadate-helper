@@ -602,6 +602,7 @@ async function tgPoll() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target === 'offscreen') return; // это сообщение не нам
+  if (/^TEAM_/.test(msg.type || '')) return; // чат команды отвечает своим обработчиком ниже
 
   if (msg.type === 'DEEPSEEK') {
     deepseek(msg)
@@ -738,4 +739,104 @@ chrome.runtime.onInstalled.addListener(async (d) => {
   const tabs = await chrome.tabs.query({ url: ['*://alpha.date/*', '*://*.alpha.date/*'] });
   for (const t of tabs) chrome.tabs.reload(t.id);
   try { await tgNotify('🔄 Расширение обновлено до версии ' + v + (d.previousVersion ? ' (было ' + d.previousVersion + ')' : '')); } catch (e) {}
+});
+
+// ===================== Команда: кто онлайн и общий чат (Firebase) =====================
+// Вход анонимный, без паролей. Правила базы пускают только вошедших и проверяют каждое поле.
+const FB = { key: 'AIzaSyDT1cvuYSzJ06R1aM6RL26bgC0lQqBTHc8', db: 'https://alphadate-helper-default-rtdb.europe-west1.firebasedatabase.app' };
+let fbTok = null;
+let fbOffset = 0; // сервер минус наши часы
+let fbTokWait = null; // один вход на всех: вкладки не создают по своему пользователю
+function fbToken(force) {
+  if (!fbTokWait) fbTokWait = fbTokenRaw(force).finally(() => { fbTokWait = null; });
+  return fbTokWait;
+}
+async function fbTokenRaw(force) {
+  if (!force && fbTok && fbTok.exp > Date.now() + 60000) return fbTok;
+  const { fbAuth } = await chrome.storage.local.get('fbAuth');
+  let t = null;
+  if (fbAuth && fbAuth.refresh) {
+    const r = await fetch('https://securetoken.googleapis.com/v1/token?key=' + FB.key, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(fbAuth.refresh)
+    });
+    if (r.ok) { const d = await r.json(); t = { id: d.id_token, refresh: d.refresh_token, uid: d.user_id, exp: Date.now() + (+d.expires_in) * 1000 }; }
+  }
+  if (!t) {
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + FB.key, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true })
+    });
+    if (!r.ok) throw new Error('вход в Firebase не удался (' + r.status + ')');
+    const d = await r.json();
+    t = { id: d.idToken, refresh: d.refreshToken, uid: d.localId, exp: Date.now() + (+d.expiresIn) * 1000 };
+  }
+  fbTok = t;
+  await chrome.storage.local.set({ fbAuth: { refresh: t.refresh, uid: t.uid } });
+  return t;
+}
+async function fbReq(path, opt) {
+  for (let i = 0; i < 2; i++) {
+    const t = await fbToken(i > 0);
+    const r = await fetch(FB.db + path + (path.includes('?') ? '&' : '?') + 'auth=' + encodeURIComponent(t.id), opt);
+    if (r.status === 401 && i === 0) continue; // токен устарел: обновить и повторить
+    if (!r.ok) throw new Error('Firebase ' + r.status);
+    return { uid: t.uid, data: await r.json() };
+  }
+}
+const SV_NOW = { '.sv': 'timestamp' };
+const teamNotified = new Set(); // одно уведомление на сообщение, даже если вкладок несколько
+const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Оператор';
+
+async function teamSync(msg) {
+  if (msg.beat) {
+    const res = await fbReq('/presence/' + (await fbToken()).uid + '.json', {
+      method: 'PUT', body: JSON.stringify({ name: cleanName(msg.beat.name), status: String(msg.beat.status || '').slice(0, 40), ts: SV_NOW })
+    });
+    if (res.data && res.data.ts) fbOffset = res.data.ts - Date.now();
+  }
+  const pres = await fbReq('/presence.json');
+  const now = Date.now() + fbOffset;
+  const online = Object.entries(pres.data || {})
+    .filter(([, p]) => p && now - p.ts < 100000) // отмечался за последние ~1.5 минуты
+    .map(([uid, p]) => ({ uid, name: p.name, status: p.status, me: uid === pres.uid }))
+    .sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name));
+  const q = msg.since ? 'orderBy=%22$key%22&startAt=' + encodeURIComponent(JSON.stringify(msg.since)) + '&limitToLast=60'
+    : 'orderBy=%22$key%22&limitToLast=40';
+  const chat = await fbReq('/chat.json?' + q);
+  const msgs = Object.entries(chat.data || {})
+    .map(([id, m]) => ({ id, name: m.name, text: m.text, ts: m.ts, me: m.uid === chat.uid }))
+    .filter((m) => m.id !== msg.since)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  return { online, msgs };
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === 'TEAM_SYNC') {
+    teamSync(msg).then((r) => sendResponse({ ok: true, ...r })).catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
+  if (msg.type === 'TEAM_SEND') {
+    (async () => {
+      const t = await fbToken();
+      const text = String(msg.text || '').trim().slice(0, 500);
+      if (!text) throw new Error('пустое сообщение');
+      await fbReq('/chat.json', { method: 'POST', body: JSON.stringify({ uid: t.uid, name: cleanName(msg.name), text, ts: SV_NOW }) });
+    })().then(() => sendResponse({ ok: true })).catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
+  if (msg.type === 'TEAM_NOTIFY') {
+    (async () => {
+      const fresh = (msg.msgs || []).filter((m) => m && m.id && !teamNotified.has(m.id));
+      fresh.forEach((m) => teamNotified.add(m.id));
+      if (!fresh.length) return;
+      const s = await getSettings();
+      await playSound(s);
+    })().finally(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'TEAM_LEAVE') {
+    (async () => { const t = await fbToken(); await fbReq('/presence/' + t.uid + '.json', { method: 'DELETE' }); })()
+      .then(() => sendResponse({ ok: true })).catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
 });

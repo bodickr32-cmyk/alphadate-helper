@@ -879,6 +879,8 @@
     tuneText = tuneK(tune.text, 0.7, 1.1);
     accHue = t.accHue == null ? t.hue : t.accHue;
     accSat = t.accSat == null ? 1 : t.accSat;
+    applyAccent(root);
+    applyLook();
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
     if (themeHue == null || !document.body) return;
     buildThemeCss();
@@ -1028,6 +1030,373 @@
     if ('adsTheme' in ch) applyTheme(ch.adsTheme.newValue || 'classic');
   });
 
+  // ===================== Внешний вид: акцент, картинки сайта, шрифт, плотность, подсветка, переходы, наборы =====================
+  const LOOK_DEF = { accent: 'theme', art: 'accent', font: 'site', size: 50, density: 'normal', pulse: true, fade: true };
+  let look = { ...LOOK_DEF };
+  const ACCENTS = { white: '#e4e4e7', grey: '#71717a', red: '#e11d48', orange: '#f97316', gold: '#eab308', green: '#22c55e', blue: '#3b82f6', violet: '#a855f7', pink: '#ec4899' };
+  // Шрифты лежат в самом расширении (папка fonts), с кириллицей.
+  const FONTS = { site: null, inter: 'Inter', manrope: 'Manrope', montserrat: 'Montserrat', rubik: 'Rubik', onest: 'Onest', golos: 'Golos Text' };
+  const FONT_FACES = [["Golos Text","GolosText-cyrillic.woff2","U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],["Golos Text","GolosText-latin.woff2","U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"],["Inter","Inter-cyrillic.woff2","U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],["Inter","Inter-latin.woff2","U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"],["Manrope","Manrope-cyrillic.woff2","U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],["Manrope","Manrope-latin.woff2","U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"],["Montserrat","Montserrat-cyrillic.woff2","U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],["Montserrat","Montserrat-latin.woff2","U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"],["Onest","Onest-cyrillic.woff2","U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],["Onest","Onest-latin.woff2","U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"],["Rubik","Rubik-cyrillic.woff2","U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116"],["Rubik","Rubik-latin.woff2","U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"]];
+  function fontFaceCss(fam) {
+    return FONT_FACES.filter((f) => f[0] === fam).map((f) => '@font-face{font-family:"' + f[0] + '";font-style:normal;font-weight:400 700;font-display:swap;src:url("' + chrome.runtime.getURL('fonts/' + f[1]) + '") format("woff2");unicode-range:' + f[2] + '}').join('');
+  }
+  const hexRgb = (hex) => { const c = parseRgb(normColor(hex)); return c || { r: 160, g: 160, b: 170, a: 1 }; };
+  const darker = (hex, k) => { const c = hexRgb(hex); return 'rgb(' + [c.r, c.g, c.b].map((v) => Math.round(v * (1 - k))).join(',') + ')'; };
+  // Цвет акцента: свой из палитры или цвет темы.
+  function lookAccent() { return ACCENTS[look.accent] || null; }
+  function applyAccent(root) {
+    const acc = lookAccent();
+    if (!acc) return;
+    const hsl = toHsl(hexRgb(acc));
+    accHue = hsl.h; accSat = hsl.s < 0.15 ? 0 : Math.min(1, hsl.s);
+    const light = hsl.l > 0.7; // белый: кнопки серые, иначе белый текст не читается
+    root.style.setProperty('--ads-accent', acc);
+    root.style.setProperty('--ads-accent2', darker(acc, 0.5));
+    root.style.setProperty('--ads-btn', light ? 'linear-gradient(135deg,#52525b,#27272a)' : 'linear-gradient(135deg,' + acc + ',' + darker(acc, 0.45) + ')');
+  }
+
+  // Картинки и значки сайта (синие человечки, значки вкладок): серые или в цвет акцента.
+  function artFilter() {
+    if (look.art === 'off' || curTheme === 'classic') return '';
+    if (look.art === 'grey') return 'grayscale(1) brightness(1.15)';
+    const acc = lookAccent() || (THEMES[curTheme] || {}).accent || '#a1a1aa';
+    const hsl = toHsl(hexRgb(acc));
+    if (hsl.s < 0.15) return 'grayscale(1) brightness(1.15)';
+    // sepia даёт тёплый оттенок около 38°, дальше поворачиваем в цвет акцента
+    return 'grayscale(1) sepia(1) hue-rotate(' + Math.round(hsl.h - 38) + 'deg) saturate(' + (2 + hsl.s * 2).toFixed(1) + ') brightness(.95)';
+  }
+  const artSeen = new WeakSet();
+  function scanArt() {
+    if (!document.documentElement.classList.contains('ads-art-on')) return;
+    const list = document.querySelectorAll('img,[class*="_img"],[class*="icon"],[class*="Icon"],[class*="_ico"]');
+    for (const el of list) {
+      if (artSeen.has(el)) continue;
+      if (el.closest('#ads-dock,#ads-fx,#ads-aurora')) { artSeen.add(el); continue; }
+      const rc = el.getBoundingClientRect();
+      if (!rc.width) continue; // ещё не показан: проверим позже
+      artSeen.add(el);
+      if (el.tagName === 'IMG') {
+        if (/empty_chat/.test(el.src)) { el.classList.add('ads-art', 'ads-art-big'); continue; }
+        if (!/\.svg(\?|$)/i.test(el.src) || rc.width > 36 || rc.height > 36) continue; // фото и аватарки не трогаем
+      } else if (rc.width > 36 || rc.height > 36 || !/url\(/.test(getComputedStyle(el).backgroundImage)) continue;
+      el.classList.add('ads-art');
+    }
+  }
+  setInterval(scanArt, 1200);
+
+  // Размер текста: пересчитываем размеры шрифтов из стилей сайта.
+  function fontSizeCss(k) {
+    const out = [];
+    const walk = (rules, o) => {
+      for (const r of rules) {
+        if (r.media && r.cssRules) { const inner = []; walk(r.cssRules, inner); if (inner.length) o.push('@media ' + r.media.mediaText + '{' + inner.join('') + '}'); continue; }
+        if (!r.selectorText || !r.style || /#ads-|\.ads-/.test(r.selectorText)) continue;
+        const fs = r.style.getPropertyValue('font-size'), lh = r.style.getPropertyValue('line-height');
+        let d = '';
+        if (/^[\d.]+px$/.test(fs)) d += 'font-size:' + (parseFloat(fs) * k).toFixed(1) + 'px!important;';
+        if (/^[\d.]+px$/.test(lh)) d += 'line-height:' + (parseFloat(lh) * k).toFixed(1) + 'px!important;';
+        if (d) o.push(r.selectorText + '{' + d + '}');
+      }
+    };
+    for (const sh of document.styleSheets) {
+      if (sh.ownerNode && /^ads-/.test(sh.ownerNode.id || '')) continue;
+      let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+      if (rules) walk(rules, out);
+    }
+    return out.join('\n');
+  }
+  let lookSizeRules = -1;
+  function applyLook() {
+    const root = document.documentElement;
+    let st = document.getElementById('ads-look-css');
+    if (!st) { st = document.createElement('style'); st.id = 'ads-look-css'; }
+    const f = artFilter();
+    root.classList.toggle('ads-art-on', !!f);
+    let css = '';
+    if (f) css += '.ads-art-on .ads-art{filter:' + f + '!important}.ads-art-on .ads-art-big{opacity:.6!important}';
+    const fam = FONTS[look.font];
+    if (fam) css += fontFaceCss(fam) + 'html body,html body :not(i):not(svg):not(svg *):not([class*="icon"]):not([class*="Icon"]){font-family:"' + fam + '","Segoe UI",system-ui,sans-serif!important}';
+    const dz = look.density === 'compact' ? 0.88 : look.density === 'roomy' ? 1.08 : 1;
+    if (dz !== 1) css += '[class*="clmn_2_chat_block_item-"],[class*="clmn_1_menu_item-"]{zoom:' + dz + '!important}';
+    if (look.pulse) css += '.ads-pulse{animation:adsCardPulse 1.3s ease-in-out 4!important;border-radius:8px}' +
+      '@keyframes adsCardPulse{0%,100%{box-shadow:inset 0 0 0 1px transparent}50%{box-shadow:inset 0 0 0 2px var(--ads-accent,#a1a1aa),0 0 18px -4px var(--ads-accent,#a1a1aa)}}';
+    if (look.fade) css += '.ads-fadein{animation:adsFadeIn .32s ease-out both!important}@keyframes adsFadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}';
+    const k = tuneKSize(look.size);
+    if (k !== 1) css += fontSizeCss(k);
+    lookSizeRules = countSiteRules();
+    st.textContent = css;
+    if (st.parentNode !== root || st.nextSibling) root.appendChild(st);
+  }
+  function tuneKSize(v) { v = v == null ? 50 : +v; return Math.round((v <= 50 ? 0.85 + 0.15 * v / 50 : 1 + 0.25 * (v - 50) / 50) * 100) / 100; }
+  // Сайт догрузил стили: пересчитать размер текста.
+  setInterval(() => { if (tuneKSize(look.size) !== 1 && countSiteRules() !== lookSizeRules) applyLook(); }, 2000);
+
+  // Подсветка карточки, в которой появилось новое сообщение от него.
+  const cardSig = new Map(), pulseUntil = new Map();
+  let cardsSeeded = false;
+  setInterval(() => {
+    if (!look.pulse) return;
+    const now = Date.now();
+    for (const card of document.querySelectorAll('[class*="clmn_2_chat_block_item-"]')) {
+      if (!/(^|\s)clmn_2_chat_block_item-[A-Za-z0-9]+/.test(card.className || '')) continue;
+      const c = cardInfo(card);
+      if (!c.man) continue;
+      const textEl = card.querySelector('[class*="chat_block_item_middle_text"]');
+      const sig = c.time + '|' + (textEl ? textEl.innerText : '');
+      const prev = cardSig.get(c.key);
+      cardSig.set(c.key, sig);
+      if (cardsSeeded && prev && prev !== sig && c.fromMan) pulseUntil.set(c.key, now + 5300);
+      const on = (pulseUntil.get(c.key) || 0) > now;
+      if (on !== card.classList.contains('ads-pulse')) card.classList.toggle('ads-pulse', on);
+    }
+    cardsSeeded = true;
+  }, 1000);
+
+  // Плавное появление чата при переходе на другой.
+  let lastChatUrl = location.href;
+  setInterval(() => {
+    if (location.href === lastChatUrl) return;
+    lastChatUrl = location.href;
+    if (!look.fade) return;
+    const col = document.querySelector('[class*="clmn_3"]');
+    if (!col) return;
+    col.classList.remove('ads-fadein'); void col.offsetWidth; col.classList.add('ads-fadein');
+    setTimeout(() => col.classList.remove('ads-fadein'), 450);
+  }, 150);
+
+  // Наборы «день» и «ночь»: по кнопке в настройках или сами по времени.
+  const PRESET_DEF = {
+    day: { tune: { bg: 80, contrast: 60, border: 60, text: 50 }, look: null },
+    night: { tune: { bg: 50, contrast: 50, border: 50, text: 50 }, look: null }
+  };
+  async function presetTick() {
+    const s = await chrome.storage.local.get(['adsPresetAuto', 'adsPresets', 'adsPresetAutoLast']);
+    const auto = s.adsPresetAuto;
+    if (!auto || !auto.on) return;
+    const h = new Date().getHours();
+    const from = auto.from == null ? 8 : auto.from, to = auto.to == null ? 20 : auto.to;
+    const want = (from <= to ? h >= from && h < to : h >= from || h < to) ? 'day' : 'night';
+    if (s.adsPresetAutoLast === want) return; // переключаем только при смене дня и ночи, ручной выбор не перебиваем
+    const p = (s.adsPresets || {})[want] || PRESET_DEF[want];
+    const set = { adsPresetCur: want, adsPresetAutoLast: want, adsTune: p.tune };
+    if (p.look) set.adsLook = p.look;
+    chrome.storage.local.set(set);
+  }
+  setInterval(() => presetTick().catch(() => {}), 60000);
+  setTimeout(() => presetTick().catch(() => {}), 3000);
+
+  chrome.storage.local.get('adsLook').then((s) => {
+    look = { ...LOOK_DEF, ...(s.adsLook || {}) };
+    applyTheme(curTheme);
+    applyLook();
+  }).catch(() => {});
+  chrome.storage.onChanged.addListener((ch) => {
+    if (!('adsLook' in ch)) return;
+    look = { ...LOOK_DEF, ...(ch.adsLook.newValue || {}) };
+    applyTheme(curTheme);
+    applyLook();
+    if (fxChoice !== 'none') setTimeout(() => applyEffect(fxChoice), 60); // цвет эффекта под акцент
+  });
+
+  // ===================== Команда: кто онлайн и общий чат =====================
+  // Видят только те, у кого стоит расширение. С сайта AlphaDate сюда ничего не отправляется.
+  const team = { notify: true, on: true, name: '', online: [], msgs: [], lastId: null, lastBeat: 0, lastStatus: '', unread: 0, err: '', busy: false, seenId: null };
+  function teamStatus() {
+    if (pilot.running) return 'автопилот';
+    if (document.hidden) return 'не на вкладке';
+    return 'в работе';
+  }
+  function teamTime(ts) { const d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function teamEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function teamRender() {
+    const dock = document.getElementById('ads-dock');
+    if (!dock) return;
+    const btn = dock.querySelector('.ads-team-btn');
+    if (btn) {
+      btn.style.display = team.on ? '' : 'none';
+      const n = dock.querySelector('.ads-team-n');
+      n.textContent = team.online.length ? String(team.online.length) : '';
+      btn.classList.toggle('unread', team.unread > 0 && !dock.classList.contains('team'));
+    }
+    const box = dock.querySelector('.ads-team');
+    if (!box) return;
+    const who = box.querySelector('.ads-who');
+    who.replaceChildren(...(team.online.length ? team.online.map((p) => {
+      const c = teamEl('span', 'ads-chip' + (p.me ? ' me' : ''));
+      c.append(teamEl('i', p.status === 'автопилот' ? 'pilot' : p.status === 'не на вкладке' ? 'away' : ''), teamEl('b', '', p.name + (p.me ? ' (ты)' : '')), teamEl('small', '', p.status));
+      return c;
+    }) : [teamEl('span', 'ads-empty', team.err ? 'Нет связи: ' + team.err : 'Подключаюсь…')]));
+    const log = box.querySelector('.ads-log');
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    log.replaceChildren(...(team.msgs.length ? team.msgs.map((m) => {
+      const r = teamEl('div', 'ads-msg' + (m.me ? ' me' : ''));
+      const h = teamEl('div', 'ads-mh');
+      h.append(teamEl('b', '', m.name), teamEl('span', '', teamTime(m.ts)));
+      r.append(h, teamEl('div', 'ads-mt', m.text));
+      return r;
+    }) : [teamEl('div', 'ads-empty', 'Сообщений пока нет. Напиши первым.')]));
+    if (atBottom || !team.rendered) log.scrollTop = log.scrollHeight;
+    team.rendered = true;
+    teamNotes();
+  }
+  // Сообщения команды карточками в колонке Notifications сайта (над списком уведомлений сайта).
+  const teamDismissed = new Set();
+  chrome.storage.local.get('teamDismissed').then((s) => { (s.teamDismissed || []).forEach((id) => teamDismissed.add(id)); teamNotes(); }).catch(() => {});
+  function teamDismiss(ids) {
+    ids.forEach((id) => teamDismissed.add(id));
+    chrome.storage.local.set({ teamDismissed: [...teamDismissed].slice(-300) });
+    teamNotes();
+  }
+  const NOTES_CSS = `
+#ads-team-notes{margin:6px 6px 8px;padding:0;font-family:"Segoe UI",system-ui,sans-serif;color:#ececf1}
+#ads-team-notes .ads-nh{display:flex;align-items:center;justify-content:space-between;margin:0 2px 6px;font-size:11px;color:rgba(255,255,255,.45);text-transform:uppercase;letter-spacing:.06em}
+#ads-team-notes .ads-nh button{margin:0;padding:0;border:0;background:none;color:rgba(255,255,255,.45);font:600 11px "Segoe UI",system-ui,sans-serif;cursor:pointer;text-transform:none;letter-spacing:0}
+#ads-team-notes .ads-nh button:hover{color:#fff}
+#ads-team-notes .ads-nl{display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+#ads-team-notes .ads-note{position:relative;display:flex;gap:9px;padding:9px 26px 9px 10px;border-radius:10px;cursor:pointer;background:rgba(255,255,255,.05);box-shadow:inset 3px 0 0 var(--ads-accent,#a1a1aa),inset 0 0 0 1px rgba(255,255,255,.06);animation:adsNoteIn .35s ease-out both;transition:background .15s}
+#ads-team-notes .ads-note:hover{background:rgba(255,255,255,.09)}
+#ads-team-notes .ads-av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--ads-btn,#3f3f46);color:#fff;font:700 12px/1 "Segoe UI",system-ui,sans-serif}
+#ads-team-notes .ads-nb{min-width:0;flex:1}
+#ads-team-notes .ads-nt{display:flex;align-items:baseline;gap:6px;font-size:11px;color:rgba(255,255,255,.45)}
+#ads-team-notes .ads-nt b{color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+#ads-team-notes .ads-nx{margin-top:2px;font-size:12.5px;line-height:1.35;color:#e4e4e7;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#ads-team-notes .ads-close{position:absolute;right:5px;top:5px;width:18px;height:18px;margin:0;padding:0;border:0;border-radius:5px;background:none;color:rgba(255,255,255,.4);font:16px/18px "Segoe UI",system-ui,sans-serif;cursor:pointer}
+#ads-team-notes .ads-close:hover{background:rgba(255,255,255,.1);color:#fff}
+@keyframes adsNoteIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}`;
+  function teamNotes() {
+    const block = document.querySelector('[class*="clmn_4_block-"]');
+    let box = document.getElementById('ads-team-notes');
+    const list = team.on ? team.msgs.filter((m) => !m.me && !teamDismissed.has(m.id) && Date.now() - m.ts < 12 * 3600e3).slice(-15).reverse() : [];
+    if (!block || !list.length) { if (box) box.remove(); return; }
+    if (!document.getElementById('ads-team-notes-css')) {
+      const st = document.createElement('style');
+      st.id = 'ads-team-notes-css';
+      st.textContent = importantCss(NOTES_CSS.replace(/@keyframes[\s\S]*$/, '')) + NOTES_CSS.match(/@keyframes[\s\S]*$/)[0];
+      document.head.appendChild(st);
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'ads-team-notes';
+      box.className = 'notranslate';
+      box.setAttribute('translate', 'no');
+      box.addEventListener('click', (e) => {
+        const x = e.target.closest('.ads-close');
+        if (x) { e.stopPropagation(); teamDismiss([x.closest('.ads-note').dataset.id]); return; }
+        if (e.target.closest('.ads-hideall')) { e.stopPropagation(); teamDismiss([...box.querySelectorAll('.ads-note')].map((n) => n.dataset.id)); return; }
+        if (e.target.closest('.ads-note')) { // открыть чат команды на панели
+          const dock = document.getElementById('ads-dock');
+          if (dock && !dock.classList.contains('team')) { const b = dock.querySelector('.ads-team-btn'); if (b) b.click(); }
+        }
+      });
+    }
+    const listEl = block.querySelector('[class*="clmn_4_block_list"]');
+    if (box.parentElement !== block || box.nextSibling !== listEl) block.insertBefore(box, listEl || null);
+    const sig = list.map((m) => m.id).join(',');
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    const head = teamEl('div', 'ads-nh');
+    const hide = teamEl('button', 'ads-hideall', 'Скрыть все'); hide.type = 'button';
+    head.append(teamEl('span', '', 'Команда'), hide);
+    const wrap = teamEl('div', 'ads-nl');
+    for (const m of list) {
+      const n = teamEl('div', 'ads-note');
+      n.dataset.id = m.id;
+      n.title = 'Открыть чат команды';
+      const body = teamEl('div', 'ads-nb');
+      const top = teamEl('div', 'ads-nt');
+      top.append(teamEl('b', '', m.name), teamEl('span', '', teamTime(m.ts)));
+      body.append(top, teamEl('div', 'ads-nx', m.text));
+      const x = teamEl('button', 'ads-close', '×'); x.type = 'button'; x.title = 'Скрыть';
+      n.append(teamEl('span', 'ads-av', (m.name || '?').trim().charAt(0).toUpperCase()), body, x);
+      wrap.append(n);
+    }
+    box.replaceChildren(head, wrap);
+  }
+  setInterval(() => { if (team.msgs.length) teamNotes(); }, 1500); // сайт перерисовал колонку: вернуть блок на место
+
+  async function teamTick() {
+    if (!team.on || !document.getElementById('ads-dock') || team.busy) return;
+    team.busy = true;
+    try {
+      const status = teamStatus();
+      const beat = Date.now() - team.lastBeat > 30000 || status !== team.lastStatus;
+      const r = await chrome.runtime.sendMessage({ type: 'TEAM_SYNC', since: team.lastId, beat: beat ? { name: team.name, status } : null });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'нет ответа');
+      if (beat) { team.lastBeat = Date.now(); team.lastStatus = status; }
+      team.err = '';
+      team.online = r.online || [];
+      if (r.msgs && r.msgs.length) {
+        const fresh = r.msgs.filter((m) => !team.msgs.some((x) => x.id === m.id));
+        team.msgs = team.msgs.concat(fresh).slice(-80);
+        team.lastId = team.msgs[team.msgs.length - 1].id;
+        const dock = document.getElementById('ads-dock');
+        const open = dock && dock.classList.contains('team') && !dock.classList.contains('min');
+        const others = fresh.filter((m) => !m.me);
+        if (team.seenId != null && !open) team.unread += others.length;
+        if (team.seenId != null && others.length && team.notify) chrome.runtime.sendMessage({ type: 'TEAM_NOTIFY', msgs: others }).catch(() => {});
+        team.seenId = team.lastId;
+      } else if (team.seenId == null) team.seenId = '';
+    } catch (e) {
+      team.err = String(e.message || e).slice(0, 60);
+    } finally { team.busy = false; }
+    teamRender();
+  }
+  async function teamSend(input) {
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'TEAM_SEND', name: team.name, text });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'не отправилось');
+      input.value = '';
+      await teamTick();
+    } catch (e) {
+      input.placeholder = 'Ошибка: ' + String(e.message || e).slice(0, 40);
+    } finally { input.disabled = false; input.focus(); }
+  }
+  // Кнопка в заголовке панели и окно команды.
+  function teamMount(dock) {
+    const box = document.createElement('div');
+    box.className = 'ads-team';
+    box.innerHTML = '<div class="ads-who"></div><div class="ads-log"></div>' +
+      '<div class="ads-send"><input type="text" maxlength="500" placeholder="Написать команде…" spellcheck="false">' +
+      '<button type="button" class="ads-ib" title="Отправить">' + ICONS.send + '</button></div>';
+    dock.insertBefore(box, dock.querySelector('.ads-settings'));
+    const input = box.querySelector('input');
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') teamSend(input); });
+    box.querySelector('.ads-send .ads-ib').addEventListener('click', () => teamSend(input));
+    dock.querySelector('.ads-team-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (dock.classList.contains('min')) { dock.classList.remove('min'); chrome.storage.local.set({ dockMin: false }); }
+      dock.classList.remove('set');
+      const open = dock.classList.toggle('team');
+      if (open) { team.unread = 0; team.rendered = false; setTimeout(() => input.focus(), 50); }
+      teamRender();
+      const p = dock.getBoundingClientRect();
+      if (p.top < 4 || p.bottom > window.innerHeight - 4) placeDock(dock, p.left, p.top);
+    });
+    teamRender();
+  }
+  chrome.storage.local.get(['teamOn', 'teamName', 'teamNotify']).then((s) => {
+    team.on = s.teamOn !== false;
+    team.notify = s.teamNotify !== false;
+    team.name = s.teamName || ('Оператор ' + (100 + Math.floor(Math.random() * 900)));
+    if (!s.teamName) chrome.storage.local.set({ teamName: team.name });
+    teamTick();
+  }).catch(() => {});
+  chrome.storage.onChanged.addListener((ch) => {
+    if ('teamNotify' in ch) team.notify = ch.teamNotify.newValue !== false;
+    if ('teamName' in ch) { team.name = ch.teamName.newValue || team.name; team.lastBeat = 0; }
+    if ('teamOn' in ch) {
+      team.on = ch.teamOn.newValue !== false;
+      if (!team.on) { chrome.runtime.sendMessage({ type: 'TEAM_LEAVE' }).catch(() => {}); team.online = []; const d = document.getElementById('ads-dock'); if (d) d.classList.remove('team'); }
+      else team.lastBeat = 0;
+      teamRender();
+    }
+  });
+  setInterval(teamTick, 5000);
+  document.addEventListener('visibilitychange', () => { team.lastBeat = 0; });
+
   // ===================== Эффекты поверх сайта (не мешают кликам) =====================
   // Частицы на трёх планах глубины, со свечением из заранее нарисованных спрайтов, движение по времени.
   let fxChoice = 'none', fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null, fxSprites = null, fxLast = 0, fxT = 0;
@@ -1077,6 +1446,8 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     gem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6.5 3.5h11l4 5.5L12 20.5 2.5 9z"/><path d="M2.5 9h19M12 20.5L8.5 9l3.5-5.5L15.5 9z"/></svg>'
   };
   const ICONS = {
+    team: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.3 3-5.2 6-5.2s5.4 1.9 6 5.2"/><path d="M15.5 5.2a3 3 0 0 1 0 5.6M18 14.6c1.7.7 2.8 2.4 3.1 4.9"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4l17.4-7.5c.9-.4.9-1.5 0-1.9L3.4 3.6c-.8-.3-1.5.4-1.3 1.2L4 11l8 1-8 1-1.9 6.2c-.2.8.5 1.5 1.3 1.2z"/></svg>',
     spark: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M11 2.5l1.9 5.6 5.6 1.9-5.6 1.9L11 17.5l-1.9-5.6L3.5 10l5.6-1.9z"/><path d="M18.5 14l.85 2.15L21.5 17l-2.15.85L18.5 20l-.85-2.15L15.5 17l2.15-.85z" opacity=".75"/></svg>',
     play: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M7 4.6v14.8c0 .8.9 1.3 1.6.9l12-7.4c.6-.4.6-1.4 0-1.8l-12-7.4C7.9 3.3 7 3.8 7 4.6z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.2" height="16" rx="1.2"/><rect x="13.8" y="4" width="4.2" height="16" rx="1.2"/></svg>',
@@ -1435,6 +1806,35 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 #ads-dock.min .ads-head{padding:8px}
 #ads-dock.min .ads-title small{display:none}
 #ads-dock .ads-settings iframe{display:block;width:100%;margin:0;border:0;background:transparent;color-scheme:dark}
+#ads-dock .ads-team-btn{position:relative}
+#ads-dock .ads-team-n{position:absolute;right:-4px;top:-4px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#3f3f46;color:#fff;font:700 9.5px/15px "Segoe UI",system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px #0b0b0d}
+#ads-dock .ads-team-n:empty{display:none}
+#ads-dock .ads-team-btn.unread .ads-team-n{background:var(--ads-accent,#7c83ff);animation:adsPulse 1.6s infinite}
+#ads-dock.team .ads-team-btn{background:var(--ads-accent,#7c83ff);color:#fff}
+#ads-dock .ads-team{display:none;position:relative;z-index:1;border-top:1px solid rgba(255,255,255,.07);padding:10px 12px 12px}
+#ads-dock.team .ads-team{display:block}
+#ads-dock.min .ads-team{display:none}
+#ads-dock.team{width:320px}
+#ads-dock .ads-who{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+#ads-dock .ads-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 8px;border-radius:9px;background:rgba(255,255,255,.06);font-size:11.5px;color:#e4e4e7}
+#ads-dock .ads-chip i{display:block;width:7px;height:7px;border-radius:50%;background:#22c55e;flex:none}
+#ads-dock .ads-chip i.pilot{background:var(--ads-accent,#a1a1aa)}
+#ads-dock .ads-chip i.away{background:#71717a}
+#ads-dock .ads-chip b{font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+#ads-dock .ads-chip small{color:rgba(255,255,255,.45);font-size:10.5px;white-space:nowrap}
+#ads-dock .ads-chip.me{box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+#ads-dock .ads-log{height:230px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:0;padding:8px;border-radius:11px;background:rgba(0,0,0,.3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);user-select:text;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+#ads-dock .ads-msg{max-width:88%;align-self:flex-start;padding:6px 9px;border-radius:10px;background:rgba(255,255,255,.07)}
+#ads-dock .ads-msg.me{align-self:flex-end;background:color-mix(in srgb,var(--ads-accent,#7c83ff) 28%,transparent)}
+#ads-dock .ads-mh{display:flex;gap:6px;align-items:baseline;font-size:10.5px;color:rgba(255,255,255,.45);margin:0 0 2px}
+#ads-dock .ads-mh b{color:#fff;font-weight:600;font-size:11px}
+#ads-dock .ads-mt{font-size:12.5px;line-height:1.35;color:#ececf1;white-space:pre-wrap;word-break:break-word}
+#ads-dock .ads-empty{font-size:12px;color:rgba(255,255,255,.42);margin:auto;text-align:center}
+#ads-dock .ads-send{display:flex;gap:6px;margin:8px 0 0}
+#ads-dock .ads-send input{flex:1;min-width:0;height:34px;margin:0;padding:0 11px;border:0;border-radius:10px;background:rgba(0,0,0,.34);color:#f1f1f4;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09);font:12.5px "Segoe UI",system-ui,sans-serif;outline:none;user-select:text}
+#ads-dock .ads-send input::placeholder{color:rgba(255,255,255,.36);opacity:1}
+#ads-dock .ads-send input:focus{box-shadow:inset 0 0 0 1px var(--ads-accent,#7c83ff)}
+#ads-dock .ads-send .ads-ib{width:34px;height:34px;border-radius:10px;background:var(--ads-btn,#3f3f46);color:#fff}
 `;
   const DOCK_KEYFRAMES = `
 #ads-dock{right:18px;bottom:96px}
@@ -1467,6 +1867,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     dock.innerHTML = '<div class="ads-glow"></div><div class="ads-wm"></div>' +
       '<div class="ads-head"><span class="ads-logo"></span>' +
       '<span class="ads-title"><b>AlphaDate</b><small>ИИ-ассистент</small></span>' +
+      '<button class="ads-ib ads-team-btn" type="button" title="Команда: кто онлайн и чат">' + ICONS.team + '<span class="ads-team-n"></span></button>' +
       '<button class="ads-ib ads-gear" type="button" title="Настройки и темы">' + ICONS.sliders + '</button>' +
       '<button class="ads-ib ads-min" type="button" title="Свернуть / развернуть">' + ICONS.chevron + '</button></div>' +
       '<div class="ads-body"><div class="ads-stat"><span class="ads-led"></span><div class="ads-status"></div></div>' +
@@ -1474,6 +1875,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
       '<div class="ads-settings"></div>';
     paintDockTheme(dock);
     document.body.appendChild(dock);
+    teamMount(dock);
 
     // Сохранённое место и свёрнутость.
     chrome.storage.local.get(['dockPos', 'dockMin']).then((st) => {
@@ -1508,6 +1910,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
         chrome.storage.local.set({ dockMin: false });
       }
       dock.classList.toggle('set');
+      dock.classList.remove('team');
       keepOnScreen(); // панель с настройками целиком на экране
     });
 
