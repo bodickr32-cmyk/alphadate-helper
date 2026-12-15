@@ -791,7 +791,8 @@
   // Тёмные темы: светлый сайт становится тёмным в цвете темы (фон, текст, рамки, иконки).
   const THEMES = {
     classic: { hue: null, bg1: '#1c1e2a', bg2: '#11121a', btn: 'linear-gradient(135deg,#6366f1,#a855f7)', accent: '#7c83ff', accent2: '#c084fc', glyph: 'spark', fx: 'sparkles' },
-    black:   { hue: 0, sat: 0, accHue: 350, accSat: 0.78, bg1: '#151517', bg2: '#060607', btn: 'linear-gradient(135deg,#e11d48,#7f1d1d)', accent: '#e11d48', accent2: '#7f1d1d', glyph: 'skull', fx: 'skulls' },
+    black:   { hue: 0, sat: 0, accHue: 350, accSat: 0.78, bg1: '#151517', bg2: '#060607', btn: 'linear-gradient(135deg,#e11d48,#7f1d1d)', accent: '#e11d48', accent2: '#7f1d1d', glyph: 'skull', fx: 'skulls',
+      bgArt: 'art/black.webp', bgBlur: 9, bgDim: 0.6, bgCaption: 'Выбери чат, чтобы начать', bgCapColor: '#f4f1ea' },
     violet:  { hue: 272, accHue: 284, bg1: '#21163a', bg2: '#0f0a1c', btn: 'linear-gradient(135deg,#8b5cf6,#d946ef)', accent: '#a855f7', accent2: '#ec4899', glyph: 'spark', fx: 'sparkles' },
     green:   { hue: 152, accHue: 145, bg1: '#0f2419', bg2: '#06110b', btn: 'linear-gradient(135deg,#22c55e,#0d9488)', accent: '#22c55e', accent2: '#14b8a6', glyph: 'gem', fx: 'fireflies' }
   };
@@ -851,6 +852,27 @@
     if (s < 0.45 && l < 0.8) return tint(0.12, 0.93 - l * 0.35, c.a);
     return null;
   }
+  // Картинка темы размытым фоном всего сайта (под панелями, карточки остаются читаемыми).
+  function syncBgArt(t) {
+    let st = document.getElementById('ads-bgart-css');
+    if (!t || !t.bgArt) { if (st) st.remove(); return; }
+    if (!st) { st = document.createElement('style'); st.id = 'ads-bgart-css'; (document.head || document.documentElement).appendChild(st); }
+    const url = chrome.runtime.getURL(t.bgArt);
+    const W = 'html body [class*="wchat_wrap"]';
+    st.textContent =
+      W + '{isolation:isolate!important}' +
+      W + '::before{content:""!important;position:fixed!important;inset:-60px!important;z-index:-1!important;pointer-events:none!important;' +
+        'background:#050506 url("' + url + '") center 42%/cover no-repeat!important;filter:blur(' + t.bgBlur + 'px) brightness(' + t.bgDim + ') saturate(1.15)!important;' +
+        'animation:adsBgIn 1.4s ease both!important}' +
+      W + '::after{content:""!important;position:fixed!important;inset:0!important;z-index:-1!important;pointer-events:none!important;' +
+        'background:radial-gradient(ellipse 70% 65% at 55% 45%,transparent 35%,rgba(0,0,0,.7) 100%)!important}' +
+      // Мультяшную картинку сайта в пустом чате прячем, вместо неё строгая подпись внизу.
+      'html body [class*="clmn_3_chat_empty"] img[src*="empty_chat"]{display:none!important}' +
+      'html body [class*="clmn_3_chat_empty"]::after{content:"' + t.bgCaption + '"!important;align-self:flex-end!important;margin-bottom:9vh!important;' +
+        'font:600 13px/1 "Segoe UI",system-ui,sans-serif!important;letter-spacing:.3em!important;text-transform:uppercase!important;' +
+        'color:' + t.bgCapColor + '!important;opacity:.75!important;text-shadow:0 0 18px ' + t.accent + '!important}' +
+      '@keyframes adsBgIn{from{opacity:0}to{opacity:1}}';
+  }
   // Перекраска через стили: читаем правила сайта и подкладываем свои тёмные с !important.
   // Так новые элементы, всплывашки, наведение и загрузка сразу тёмные, без белой вспышки.
   function applyTheme(name) {
@@ -867,6 +889,7 @@
     themeSat = t.sat == null ? 1 : t.sat;
     accHue = t.accHue == null ? t.hue : t.accHue;
     accSat = t.accSat == null ? 1 : t.accSat;
+    syncBgArt(t);
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
     if (themeHue == null || !document.body) return;
     buildThemeCss();
