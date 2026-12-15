@@ -121,9 +121,13 @@ $('tgTest').onclick = async () => {
 
 // ---------- Тема ----------
 async function loadTheme() {
-  const { adsTheme } = await chrome.storage.local.get('adsTheme');
+  const { adsTheme, adsEffect } = await chrome.storage.local.get(['adsTheme', 'adsEffect']);
   document.querySelectorAll('#themes button').forEach((b) => b.classList.toggle('on', b.dataset.theme === (adsTheme || 'classic')));
+  document.querySelectorAll('#effects button').forEach((b) => b.classList.toggle('on', b.dataset.fx === (adsEffect || 'none')));
 }
+document.querySelectorAll('#effects button').forEach((b) => {
+  b.onclick = async () => { await chrome.storage.local.set({ adsEffect: b.dataset.fx }); loadTheme(); };
+});
 document.querySelectorAll('#themes button').forEach((b) => {
   b.onclick = async () => { await chrome.storage.local.set({ adsTheme: b.dataset.theme }); loadTheme(); };
 });

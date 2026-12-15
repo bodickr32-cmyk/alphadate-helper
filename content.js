@@ -446,7 +446,7 @@
     pending: new Map(), // id -> { draft, url, resolve? }
 
     async ask(draft, ctx) {
-      const res = await chrome.runtime.sendMessage({ type: 'TG_APPROVAL', text: draft, who: whoLabel(ctx) });
+      const res = await approvalWithCleanShot({ type: 'TG_APPROVAL', text: draft, who: whoLabel(ctx) });
       if (res && res.ok) this.pending.set(res.id, { draft, url: location.href });
       return res;
     },
@@ -454,7 +454,7 @@
     // Для автопилота: спросить и дождаться решения.
     // Возвращает 'ok' | 're' | 'no' | 'timeout' | 'stop' | 'error'.
     async askAndWait(draft, ctx, timeoutMs) {
-      const res = await chrome.runtime.sendMessage({ type: 'TG_APPROVAL', text: draft, who: whoLabel(ctx) });
+      const res = await approvalWithCleanShot({ type: 'TG_APPROVAL', text: draft, who: whoLabel(ctx) });
       if (!res || !res.ok) { LOG('Telegram: ' + (res ? res.error : 'нет ответа')); return 'error'; }
       return new Promise((resolve) => {
         const timer = setTimeout(() => { this.pending.delete(res.id); resolve('timeout'); }, timeoutMs);
@@ -813,6 +813,7 @@
     themeHue = t.hue;
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
     if (themeHue == null || !document.body) return;
+    recheck(document.documentElement); recheck(document.body);
     recolorTree(document.body);
     themeObserver = new MutationObserver((list) => {
       for (const m of list) {
@@ -842,23 +843,28 @@
     return { h: h * 60, s, l };
   }
   // Синий цвет сайта -> тот же оттенок светлоты, но в цвете темы.
-  function shifted(value) {
+  function shifted(value, prop) {
     const c = parseRgb(value);
     if (!c || c.a < 0.2) return null;
     const { h, s, l } = toHsl(c);
-    if (h < 190 || h > 240 || s < 0.25 || l < 0.1 || l > 0.8) return null;
-    return 'hsla(' + themeHue + ',' + Math.round(s * 100) + '%,' + Math.round(l * 100) + '%,' + c.a + ')';
+    // Синие акценты сайта -> цвет темы.
+    if (h >= 190 && h <= 240 && s >= 0.25 && l >= 0.1 && l <= 0.8)
+      return 'hsla(' + themeHue + ',' + Math.round(s * 100) + '%,' + Math.round(l * 100) + '%,' + c.a + ')';
+    // Тёмный серый фон (страница, колонки, пузыри, поля) -> тёмный фон с оттенком темы.
+    if (prop === 'background-color' && s < 0.3 && l < 0.32 && c.a >= 0.5)
+      return 'hsla(' + themeHue + ',' + Math.round(26 + (0.32 - l) * 40) + '%,' + Math.round(Math.max(l, 0.045) * 100) + '%,' + c.a + ')';
+    return null;
   }
   const THEME_PROPS = [['background-color', 'adsBg'], ['color', 'adsFg'], ['border-color', 'adsBd']];
   function recheck(el) {
-    if (el.closest('#ads-dock') || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName)) return;
+    if (el.closest('#ads-dock, #ads-fx, #ads-aurora') || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName)) return;
     // Снять свою перекраску, посмотреть исходный цвет, перекрасить снова, если он всё ещё синий.
     for (const [prop, key] of THEME_PROPS) {
       if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
     }
     const cs = getComputedStyle(el);
     for (const [prop, key] of THEME_PROPS) {
-      const v = shifted(prop === 'border-color' ? cs.borderTopColor : cs.getPropertyValue(prop));
+      const v = shifted(prop === 'border-color' ? cs.borderTopColor : cs.getPropertyValue(prop), prop);
       if (v) { el.dataset[key] = el.style.getPropertyValue(prop) || ''; el.style.setProperty(prop, v, 'important'); }
     }
   }
@@ -875,6 +881,119 @@
   }
   chrome.storage.local.get('adsTheme').then((s) => applyTheme(s.adsTheme || 'classic')).catch(() => {});
   chrome.storage.onChanged.addListener((ch) => { if ('adsTheme' in ch) applyTheme(ch.adsTheme.newValue || 'classic'); });
+
+  // ===================== Эффекты поверх сайта (не мешают кликам) =====================
+  let fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null;
+  function fxAccent() { return getComputedStyle(document.documentElement).getPropertyValue('--ads-accent').trim() || '#6d5dfc'; }
+  function ensureFxCss() {
+    if (document.getElementById('ads-fx-css')) return;
+    const css = document.createElement('style');
+    css.id = 'ads-fx-css';
+    css.textContent = `
+#ads-fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640}
+#ads-aurora{position:fixed;inset:-20%;pointer-events:none;z-index:2147483639;mix-blend-mode:screen;opacity:.22;
+  background:radial-gradient(40% 35% at 20% 30%,var(--ads-accent,#6d5dfc),transparent 70%),
+             radial-gradient(35% 30% at 80% 20%,#22d3ee,transparent 70%),
+             radial-gradient(45% 40% at 60% 85%,#a21caf,transparent 70%);
+  animation:adsAurora 18s ease-in-out infinite alternate}
+@keyframes adsAurora{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(4%,-3%) rotate(6deg)}100%{transform:translate(-4%,3%) rotate(-5deg)}}
+html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important}
+#ads-dock.fx-glow{animation:adsGlow 3.2s ease-in-out infinite}
+@keyframes adsGlow{0%,100%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 0 transparent}50%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 18px 2px var(--ads-accent,#6d5dfc)}}
+`;
+    document.head.appendChild(css);
+  }
+  function stopFx() {
+    cancelAnimationFrame(fxRaf); fxRaf = 0; fxParts = [];
+    if (fxCanvas) { fxCanvas.remove(); fxCanvas = null; fxCtx = null; }
+    if (fxAurora) { fxAurora.remove(); fxAurora = null; }
+    const d = document.getElementById('ads-dock'); if (d) d.classList.remove('fx-glow');
+  }
+  function sizeFx() {
+    if (!fxCanvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    fxCanvas.width = innerWidth * dpr; fxCanvas.height = innerHeight * dpr;
+    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', sizeFx);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function newPart(kind, initial) {
+    const W = innerWidth, H = innerHeight;
+    if (kind === 'snow') return { x: rnd(0, W), y: initial ? rnd(0, H) : -10, r: rnd(1, 3.4), vy: rnd(0.4, 1.3), sway: rnd(0, 6.28), a: rnd(0.5, 0.95) };
+    if (kind === 'hearts') return { x: rnd(0, W), y: initial ? rnd(0, H) : H + 20, r: rnd(6, 13), vy: -rnd(0.35, 0.9), sway: rnd(0, 6.28), a: rnd(0.3, 0.6) };
+    if (kind === 'bubbles') return { x: rnd(0, W), y: initial ? rnd(0, H) : H + 20, r: rnd(4, 14), vy: -rnd(0.3, 0.9), sway: rnd(0, 6.28), a: rnd(0.2, 0.45) };
+    return { x: rnd(0, W), y: rnd(0, H), r: rnd(3, 7), t: rnd(0, 6.28), sp: rnd(0.02, 0.05) }; // sparkles
+  }
+  function heart(c, x, y, s) {
+    c.beginPath();
+    c.moveTo(x, y + s * 0.3);
+    c.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3);
+    c.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s);
+    c.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3);
+    c.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3);
+    c.fill();
+  }
+  function star(c, x, y, s) {
+    c.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const ang = i * Math.PI / 4, rr = i % 2 ? s * 0.28 : s;
+      c.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+    }
+    c.closePath(); c.fill();
+  }
+  function fxFrame() {
+    fxRaf = requestAnimationFrame(fxFrame);
+    if (document.hidden || !fxCtx) return;
+    const c = fxCtx, W = innerWidth, H = innerHeight, acc = fxAccent();
+    c.clearRect(0, 0, W, H);
+    for (let i = 0; i < fxParts.length; i++) {
+      const p = fxParts[i];
+      if (fxName === 'sparkles') {
+        p.t += p.sp;
+        const a = Math.max(0, Math.sin(p.t));
+        if (p.t > Math.PI) { fxParts[i] = newPart('sparkles'); continue; }
+        c.globalAlpha = a * 0.85; c.fillStyle = i % 3 ? '#fff6d5' : acc;
+        star(c, p.x, p.y, p.r * (0.6 + a * 0.6));
+        continue;
+      }
+      p.sway += 0.015; p.y += p.vy; p.x += Math.sin(p.sway) * 0.4;
+      if (p.y > H + 30 || p.y < -30) { fxParts[i] = newPart(fxName); continue; }
+      c.globalAlpha = p.a;
+      if (fxName === 'snow') { c.fillStyle = '#fff'; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.fill(); }
+      else if (fxName === 'hearts') { c.fillStyle = acc; heart(c, p.x, p.y, p.r); }
+      else { c.strokeStyle = acc; c.lineWidth = 1.3; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.stroke(); }
+    }
+    c.globalAlpha = 1;
+  }
+  function applyEffect(name) {
+    stopFx();
+    fxName = name || 'none';
+    if (fxName === 'none' || !document.body) return;
+    ensureFxCss();
+    const d = document.getElementById('ads-dock'); if (d) d.classList.add('fx-glow');
+    if (fxName === 'aurora') {
+      fxAurora = document.createElement('div'); fxAurora.id = 'ads-aurora';
+      document.body.appendChild(fxAurora);
+      return;
+    }
+    fxCanvas = document.createElement('canvas'); fxCanvas.id = 'ads-fx';
+    fxCtx = fxCanvas.getContext('2d');
+    document.body.appendChild(fxCanvas);
+    sizeFx();
+    const n = { snow: 70, hearts: 16, bubbles: 22, sparkles: 28 }[fxName] || 20;
+    for (let i = 0; i < n; i++) fxParts.push(newPart(fxName, true));
+    fxFrame();
+  }
+  // Скрин для Telegram делаем без эффектов.
+  async function approvalWithCleanShot(msg) {
+    document.documentElement.classList.add('ads-noeffects');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try { return await chrome.runtime.sendMessage(msg); }
+    finally { document.documentElement.classList.remove('ads-noeffects'); }
+  }
+  chrome.storage.local.get('adsEffect').then((s) => applyEffect(s.adsEffect || 'none')).catch(() => {});
+  chrome.storage.onChanged.addListener((ch) => { if ('adsEffect' in ch) applyEffect(ch.adsEffect.newValue || 'none'); });
+
 
   // ===================== Панель расширения =====================
   // Своя панель: перетаскивается за заголовок, место и «свёрнуто» запоминаются.
@@ -926,6 +1045,7 @@
     }
     dock = document.createElement('div');
     dock.id = 'ads-dock';
+    if (fxName !== 'none') dock.classList.add('fx-glow');
     dock.innerHTML = '<div class="ads-head"><span class="ads-led"></span><span class="ads-title">AlphaDate · ИИ</span>' +
       '<button class="ads-gear" type="button" title="Настройки и темы">⚙</button>' +
       '<button class="ads-min" type="button" title="Свернуть / развернуть">–</button></div>' +
