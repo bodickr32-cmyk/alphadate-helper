@@ -263,62 +263,12 @@
 
   // Прокрутить ленту вверх, чтобы сайт догрузил старые сообщения.
   // Останавливаемся, когда история перестаёт расти, или по лимиту итераций.
-  // Подгрузка истории для контекста.
-  // ВАЖНО: свежие сообщения запоминаем ДО прокрутки. Когда лента уходит вверх, сайт может убрать нижние
-  // сообщения со страницы, и тогда «последним» оказалось бы старое. Поэтому склеиваем:
-  // старая история (после прокрутки) + свежий низ (снят до прокрутки).
-  let historyCache = null; // { url, time, messages }
-  async function autoScrollHistory(maxSteps = 15) {
-    const box = findScrollBox();
-    const fresh = collectMessages(80);               // низ ленты, как он есть сейчас
-    historyCache = { url: location.href, time: Date.now(), messages: fresh };
-    if (!box) return;
-    let stable = 0;
-    let prev = -1;
-    for (let i = 0; i < maxSteps; i++) {
-      const count = box.querySelectorAll('[class*="clmn_3_chat_message-"]').length;
-      if (count === prev) { stable++; if (stable >= 2) break; } else { stable = 0; }
-      prev = count;
-      box.scrollTop = 0;                 // вверх — триггерит подгрузку
-      await sleep(450);
-    }
-    const older = collectMessages(200);
-
-    // Склейка: всё, что в подгруженной истории стоит ДО первого свежего сообщения, плюс свежий низ.
-    const key = (m) => m.role + '|' + m.txt;
-    let merged = fresh;
-    if (fresh.length) {
-      const firstKey = key(fresh[0]);
-      const at = older.findIndex((m) => key(m) === firstKey);
-      if (at > 0) merged = older.slice(0, at).concat(fresh);
-      else if (at < 0) merged = older.filter((m) => !fresh.some((f) => key(f) === key(m))).concat(fresh);
-    } else {
-      merged = older;
-    }
-    historyCache = { url: location.href, time: Date.now(), messages: merged.slice(-80) };
-
-    // Вернуть ленту вниз и дождаться, пока внизу снова будет последнее сообщение.
-    const lastKey = fresh.length ? key(fresh[fresh.length - 1]) : '';
-    for (let i = 0; i < 15; i++) {
-      box.scrollTop = box.scrollHeight;
-      await sleep(200);
-      const now = collectMessages(5);
-      if (!lastKey || (now.length && key(now[now.length - 1]) === lastKey)) break;
-    }
-  }
-  // Сообщения для модели: склейка из autoScrollHistory (если она только что сделана в этом же чате),
-  // иначе то, что сейчас на странице.
+  // История больше не подгружается прокруткой: читаем то, что уже на экране, максимум 20 последних сообщений.
+  // (Прокрутка вверх уводила ленту, и модель отвечала на старое.)
+  const CONTEXT_MESSAGES = 20;
+  async function autoScrollHistory() { /* отключено намеренно */ }
   function contextMessages() {
-    if (historyCache && historyCache.url === location.href && Date.now() - historyCache.time < 60000) {
-      // Если с тех пор пришли новые сообщения — они уже внизу страницы, добавим их.
-      const now = collectMessages(80);
-      const key = (m) => m.role + '|' + m.txt;
-      const have = new Set(historyCache.messages.map(key));
-      const extra = [];
-      for (let i = now.length - 1; i >= 0 && !have.has(key(now[i])); i--) extra.unshift(now[i]);
-      return historyCache.messages.concat(extra).slice(-80);
-    }
-    return collectMessages(80);
+    return collectMessages(CONTEXT_MESSAGES);
   }
 
   // Собрать всё, что нужно модели: раздел, профили, переписку.
