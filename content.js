@@ -853,7 +853,16 @@
     // Тёмный серый фон (страница, колонки, пузыри, поля) -> тёмный фон с оттенком темы.
     if (prop === 'background-color' && s < 0.3 && l < 0.32 && c.a >= 0.5)
       return 'hsla(' + themeHue + ',' + Math.round(26 + (0.32 - l) * 40) + '%,' + Math.round(Math.max(l, 0.045) * 100) + '%,' + c.a + ')';
+    // Светлый нейтральный фон (белый, светло-серый) -> светлый фон с оттенком темы.
+    // В Chrome с принудительной тёмной темой он показывается тёмным в цвете темы.
+    if (prop === 'background-color' && s < 0.3 && l > 0.8 && c.a >= 0.5)
+      return lightTint(l, c.a);
     return null;
+  }
+  // Светлый фон сайта -> мягкий пастельный в цвете темы (белые карточки светлее, подложка чуть темнее).
+  function lightTint(l, alpha) {
+    const L = 0.84 + (l - 0.8) * 0.65;
+    return 'hsla(' + themeHue + ',60%,' + (Math.round(L * 1000) / 10) + '%,' + alpha + ')';
   }
   const THEME_PROPS = [['background-color', 'adsBg'], ['color', 'adsFg'], ['border-color', 'adsBd']];
   function recheck(el) {
@@ -891,7 +900,7 @@
     css.id = 'ads-fx-css';
     css.textContent = `
 #ads-fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640}
-#ads-aurora{position:fixed;inset:-20%;pointer-events:none;z-index:2147483639;mix-blend-mode:screen;opacity:.22;
+#ads-aurora{position:fixed;inset:-20%;pointer-events:none;z-index:2147483639;mix-blend-mode:multiply;opacity:.16;
   background:radial-gradient(40% 35% at 20% 30%,var(--ads-accent,#6d5dfc),transparent 70%),
              radial-gradient(35% 30% at 80% 20%,#22d3ee,transparent 70%),
              radial-gradient(45% 40% at 60% 85%,#a21caf,transparent 70%);
@@ -952,14 +961,14 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
         p.t += p.sp;
         const a = Math.max(0, Math.sin(p.t));
         if (p.t > Math.PI) { fxParts[i] = newPart('sparkles'); continue; }
-        c.globalAlpha = a * 0.85; c.fillStyle = i % 3 ? '#fff6d5' : acc;
+        c.globalAlpha = a * 0.9; c.fillStyle = i % 3 ? '#e0a100' : acc;
         star(c, p.x, p.y, p.r * (0.6 + a * 0.6));
         continue;
       }
       p.sway += 0.015; p.y += p.vy; p.x += Math.sin(p.sway) * 0.4;
       if (p.y > H + 30 || p.y < -30) { fxParts[i] = newPart(fxName); continue; }
       c.globalAlpha = p.a;
-      if (fxName === 'snow') { c.fillStyle = '#fff'; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.fill(); }
+      if (fxName === 'snow') { c.fillStyle = '#fff'; c.strokeStyle = 'rgba(90,110,150,.55)'; c.lineWidth = 0.8; c.beginPath(); c.arc(p.x, p.y, p.r + 0.6, 0, 6.283); c.fill(); c.stroke(); }
       else if (fxName === 'hearts') { c.fillStyle = acc; heart(c, p.x, p.y, p.r); }
       else { c.strokeStyle = acc; c.lineWidth = 1.3; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.stroke(); }
     }
