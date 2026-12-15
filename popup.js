@@ -142,3 +142,25 @@ load();
 loadDeepseek();
 loadTelegram();
 loadTheme();
+
+// ---------- Настройка цвета ----------
+const TUNE_KEYS = ['bg', 'contrast', 'border', 'text'];
+async function loadTune() {
+  const { adsTune } = await chrome.storage.local.get('adsTune');
+  const tu = adsTune || {};
+  document.querySelectorAll('[data-tune]').forEach((inp) => {
+    const v = tu[inp.dataset.tune] == null ? 50 : tu[inp.dataset.tune];
+    inp.value = v;
+    inp.nextElementSibling.textContent = (v - 50 > 0 ? '+' : '') + (v - 50);
+  });
+}
+document.querySelectorAll('[data-tune]').forEach((inp) => {
+  inp.oninput = () => {
+    inp.nextElementSibling.textContent = (inp.value - 50 > 0 ? '+' : '') + (inp.value - 50);
+    const tu = {};
+    document.querySelectorAll('[data-tune]').forEach((x) => { tu[x.dataset.tune] = +x.value; });
+    chrome.storage.local.set({ adsTune: tu });
+  };
+});
+document.getElementById('tuneReset').onclick = () => chrome.storage.local.set({ adsTune: { bg: 50, contrast: 50, border: 50, text: 50 } }).then(loadTune);
+loadTune();

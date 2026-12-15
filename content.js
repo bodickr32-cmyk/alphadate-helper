@@ -791,8 +791,7 @@
   // Тёмные темы: светлый сайт становится тёмным в цвете темы (фон, текст, рамки, иконки).
   const THEMES = {
     classic: { hue: null, bg1: '#1c1e2a', bg2: '#11121a', btn: 'linear-gradient(135deg,#6366f1,#a855f7)', accent: '#7c83ff', accent2: '#c084fc', glyph: 'spark', fx: 'sparkles' },
-    black:   { hue: 0, sat: 0, accHue: 350, accSat: 0.78, bg1: '#151517', bg2: '#060607', btn: 'linear-gradient(135deg,#e11d48,#7f1d1d)', accent: '#e11d48', accent2: '#7f1d1d', glyph: 'skull', fx: 'skulls',
-      bgArt: null, bgBlur: 9, bgDim: 0.6, bgCaption: 'Выбери чат, чтобы начать', bgCapColor: '#f4f1ea' }, // фон-картинка выключен: не сочетался
+    black:   { hue: 0, sat: 0, dim: 0.35, border: 0.55, accHue: 0, accSat: 0, bg1: '#0a0a0a', bg2: '#020202', btn: 'linear-gradient(135deg,#3f3f46,#18181b)', accent: '#a1a1aa', accent2: '#3f3f46', glyph: 'skull', fx: 'skulls' },
     violet:  { hue: 272, accHue: 284, bg1: '#21163a', bg2: '#0f0a1c', btn: 'linear-gradient(135deg,#8b5cf6,#d946ef)', accent: '#a855f7', accent2: '#ec4899', glyph: 'spark', fx: 'sparkles' },
     green:   { hue: 152, accHue: 145, bg1: '#0f2419', bg2: '#06110b', btn: 'linear-gradient(135deg,#22c55e,#0d9488)', accent: '#22c55e', accent2: '#14b8a6', glyph: 'gem', fx: 'fireflies' }
   };
@@ -803,7 +802,12 @@
     return 'hsla(' + accHue + ',' + Math.round(Math.min(1, s) * accSat * 100) + '%,' + (Math.round(l * 1000) / 10) + '%,' + a + ')';
   }
   let themeHue = null;
-  let themeSat = 1;
+  // Ползунки из настроек: 50 = как задумано темой.
+  let tune = { bg: 50, contrast: 50, border: 50, text: 50 };
+  const tuneK = (v, lo, hi) => { v = v == null ? 50 : +v; return v <= 50 ? lo + (1 - lo) * v / 50 : 1 + (hi - 1) * (v - 50) / 50; };
+  let tuneContrast = 1, tuneText = 1;
+  function tintS(s, l, a) { return tint(s, Math.min(0.9, Math.max(0, 0.015 + (l - 0.015) * tuneContrast)), a); }
+  let themeSat = 1, themeDim = 1, themeBorder = 1, themeBorderSat = 0.25;
   let themeObserver = null;
   const themeQueue = new Set();
   let themeTimer = null;
@@ -829,49 +833,28 @@
     if (!c || c.a < 0.05) return null;
     const { h, s, l } = toHsl(c);
     const accent = h >= 170 && h <= 250 && s >= 0.25 && l >= 0.1 && l <= 0.8; // синие/бирюзовые акценты сайта
-    const dim = themeSat ? 1 : 0.75; // чёрная тема темнее
+    const dim = themeDim; // чёрная тема темнее
     if (prop === 'background-color') {
       if (accent) return tintA(Math.max(s, 0.55), Math.min(Math.max(l, 0.26), 0.4), c.a);
-      if (l > 0.8 && s < 0.3) return tint(0.3, (0.07 + (l - 0.8) * 0.5) * dim, c.a);       // белые и светлые поверхности
+      if (l > 0.8 && s < 0.3) return tintS(0.3, (0.07 + (l - 0.8) * 0.5) * dim, c.a);       // белые и светлые поверхности
       if (l > 0.8) {
         // Светлые цветные: его пузыри почти белые (l≈0.97) -> тёмные; твои голубые (l≈0.89) -> светлее и в цвете темы.
         const k = Math.min(1, Math.max(0, (0.98 - l) / 0.1));
-        return tint(0.3 + k * 0.4, 0.13 * dim + k * 0.12, c.a);
+        return tintS(0.3 + k * 0.4, 0.13 * dim + k * 0.12, c.a);
       }
-      if (s < 0.3 && l >= 0.32) return tint(0.25, (0.16 + (l - 0.32) * 0.25) * dim, c.a);  // серые плашки
-      if (s < 0.3) return tint(0.3, Math.max(l, 0.045) * dim, c.a);                      // уже тёмное
+      if (s < 0.3 && l >= 0.32) return tintS(0.25, (0.16 + (l - 0.32) * 0.25) * dim, c.a);  // серые плашки
+      if (s < 0.3) return tintS(0.3, Math.max(l, 0.045) * dim, c.a);                      // уже тёмное
       return null;
     }
     if (prop === 'border-color') {
       if (accent) return tintA(Math.max(s, 0.5), Math.min(Math.max(l, 0.3), 0.5), c.a);
-      if (l > 0.6 || s < 0.3) return tint(0.25, 0.26 * (themeSat ? 1 : 0.9), c.a);
+      if (l > 0.6 || s < 0.3) return tint(themeBorderSat, 0.26 * themeBorder, c.a);
       return null;
     }
     // Текст и иконки: тёмное -> светлое, синие акценты -> светлый оттенок темы.
     if (accent && s >= 0.45) return tintA(Math.max(s, 0.6), Math.max(l, 0.7), c.a);
-    if (s < 0.45 && l < 0.8) return tint(0.12, 0.93 - l * 0.35, c.a);
+    if (s < 0.45 && l < 0.8) return tint(0.12, Math.min(0.98, (0.93 - l * 0.35) * tuneText), c.a);
     return null;
-  }
-  // Картинка темы размытым фоном всего сайта (под панелями, карточки остаются читаемыми).
-  function syncBgArt(t) {
-    let st = document.getElementById('ads-bgart-css');
-    if (!t || !t.bgArt) { if (st) st.remove(); return; }
-    if (!st) { st = document.createElement('style'); st.id = 'ads-bgart-css'; (document.head || document.documentElement).appendChild(st); }
-    const url = chrome.runtime.getURL(t.bgArt);
-    const W = 'html body [class*="wchat_wrap"]';
-    st.textContent =
-      W + '{isolation:isolate!important}' +
-      W + '::before{content:""!important;position:fixed!important;inset:-60px!important;z-index:-1!important;pointer-events:none!important;' +
-        'background:#050506 url("' + url + '") center 42%/cover no-repeat!important;filter:blur(' + t.bgBlur + 'px) brightness(' + t.bgDim + ') saturate(1.15)!important;' +
-        'animation:adsBgIn 1.4s ease both!important}' +
-      W + '::after{content:""!important;position:fixed!important;inset:0!important;z-index:-1!important;pointer-events:none!important;' +
-        'background:radial-gradient(ellipse 70% 65% at 55% 45%,transparent 35%,rgba(0,0,0,.7) 100%)!important}' +
-      // Мультяшную картинку сайта в пустом чате прячем, вместо неё строгая подпись внизу.
-      'html body [class*="clmn_3_chat_empty"] img[src*="empty_chat"]{display:none!important}' +
-      'html body [class*="clmn_3_chat_empty"]::after{content:"' + t.bgCaption + '"!important;align-self:flex-end!important;margin-bottom:9vh!important;' +
-        'font:600 13px/1 "Segoe UI",system-ui,sans-serif!important;letter-spacing:.3em!important;text-transform:uppercase!important;' +
-        'color:' + t.bgCapColor + '!important;opacity:.75!important;text-shadow:0 0 18px ' + t.accent + '!important}' +
-      '@keyframes adsBgIn{from{opacity:0}to{opacity:1}}';
   }
   // Перекраска через стили: читаем правила сайта и подкладываем свои тёмные с !important.
   // Так новые элементы, всплывашки, наведение и загрузка сразу тёмные, без белой вспышки.
@@ -887,9 +870,15 @@
     restoreSite();
     themeHue = t.hue;
     themeSat = t.sat == null ? 1 : t.sat;
+    themeDim = t.dim == null ? 1 : t.dim;
+    themeBorder = t.border == null ? (themeSat ? 1 : 0.9) : t.border;
+    themeBorderSat = t.borderSat == null ? 0.25 : t.borderSat;
+    themeDim *= tuneK(tune.bg, 0.4, 2.2);
+    themeBorder *= tuneK(tune.border, 0, 2.5);
+    tuneContrast = tuneK(tune.contrast, 0.5, 2);
+    tuneText = tuneK(tune.text, 0.7, 1.1);
     accHue = t.accHue == null ? t.hue : t.accHue;
     accSat = t.accSat == null ? 1 : t.accSat;
-    syncBgArt(t);
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
     if (themeHue == null || !document.body) return;
     buildThemeCss();
@@ -1032,8 +1021,12 @@
       }
     });
   }
-  chrome.storage.local.get('adsTheme').then((s) => applyTheme(s.adsTheme || 'classic')).catch(() => {});
-  chrome.storage.onChanged.addListener((ch) => { if ('adsTheme' in ch) applyTheme(ch.adsTheme.newValue || 'classic'); });
+  chrome.storage.local.get(['adsTheme', 'adsTune']).then((s) => { if (s.adsTune) tune = s.adsTune; applyTheme(s.adsTheme || 'classic'); }).catch(() => {});
+  let tuneTimer = null;
+  chrome.storage.onChanged.addListener((ch) => {
+    if ('adsTune' in ch) { tune = ch.adsTune.newValue || {}; clearTimeout(tuneTimer); tuneTimer = setTimeout(() => applyTheme(curTheme), 120); }
+    if ('adsTheme' in ch) applyTheme(ch.adsTheme.newValue || 'classic');
+  });
 
   // ===================== Эффекты поверх сайта (не мешают кликам) =====================
   // Частицы на трёх планах глубины, со свечением из заранее нарисованных спрайтов, движение по времени.
@@ -1395,7 +1388,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
   box-shadow:0 6px 16px -6px var(--ads-accent,#7c83ff),inset 0 1px 0 rgba(255,255,255,.3)}
 #ads-dock .ads-logo svg{display:block;width:19px;height:19px}
 #ads-dock[data-theme=black] .ads-logo{background:linear-gradient(145deg,#2a2a30,#050506);color:#f4f1ea;
-  box-shadow:0 0 0 1px rgba(225,29,72,.6),0 6px 18px -4px rgba(225,29,72,.6)}
+  box-shadow:0 0 0 1px rgba(255,255,255,.14),0 6px 18px -6px rgba(0,0,0,.9)}
 #ads-dock .ads-title{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15}
 #ads-dock .ads-title b{font-weight:700;font-size:14px;color:#fff}
 #ads-dock .ads-title small{font-size:11px;color:rgba(255,255,255,.5);margin-top:2px}
@@ -1432,7 +1425,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 #ads-dock #ads-pilot-btn{background:rgba(255,255,255,.06);color:#ececf1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.13)}
 #ads-dock #ads-pilot-btn:hover{background:rgba(255,255,255,.11)}
 #ads-dock #ads-pilot-btn.on{background:rgba(34,197,94,.16);color:#bbf7d0;box-shadow:inset 0 0 0 1px rgba(34,197,94,.65),0 0 18px -6px #22c55e}
-#ads-dock .ads-red{display:block;width:7px;height:7px;border-radius:50%;background:#ef4444;box-shadow:0 0 8px #ef4444;flex:none}
+#ads-dock .ads-red{display:block;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.6);flex:none}
 #ads-dock .ads-spin{display:block;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:adsSpin .8s linear infinite;flex:none}
 #ads-dock .ads-settings{display:none;position:relative;z-index:1;border-top:1px solid rgba(255,255,255,.07)}
 #ads-dock.set{width:372px}
