@@ -788,8 +788,10 @@
   }
 
   // ===================== Темы: панель + перекраска синих элементов сайта =====================
+  // Тёмные темы: светлый сайт становится тёмным в цвете темы (фон, текст, рамки, иконки).
   const THEMES = {
     classic: { hue: null, bg: '#1c1d22', border: '#2f3442', head: 'linear-gradient(90deg,#1f2f6b,#4a1d6b)', btn: 'linear-gradient(90deg,#3b3fd8,#a21c86)', accent: '#6d5dfc' },
+    black:   { hue: 0, sat: 0, bg: '#0b0b0d', border: '#2a2a2f', head: 'linear-gradient(90deg,#000,#26262b)', btn: 'linear-gradient(90deg,#52525b,#27272a)', accent: '#e4e4e7' },
     violet:  { hue: 270, bg: '#1d1726', border: '#3a2d52', head: 'linear-gradient(90deg,#3b1d6b,#6b1d5e)', btn: 'linear-gradient(90deg,#7c3aed,#c026d3)', accent: '#a855f7' },
     rose:    { hue: 335, bg: '#24161d', border: '#4d2738', head: 'linear-gradient(90deg,#6b1d45,#9d174d)', btn: 'linear-gradient(90deg,#db2777,#f43f5e)', accent: '#f472b6' },
     ocean:   { hue: 182, bg: '#13201f', border: '#1f4144', head: 'linear-gradient(90deg,#0f4c5c,#115e59)', btn: 'linear-gradient(90deg,#0891b2,#14b8a6)', accent: '#2dd4bf' },
@@ -797,6 +799,7 @@
     gold:    { hue: 32,  bg: '#211b13', border: '#4a3a22', head: 'linear-gradient(90deg,#5b3a0f,#7c2d12)', btn: 'linear-gradient(90deg,#d97706,#ea580c)', accent: '#fbbf24' }
   };
   let themeHue = null;
+  let themeSat = 1;
   let themeObserver = null;
   const themeQueue = new Set();
   let themeTimer = null;
@@ -811,6 +814,7 @@
     root.style.setProperty('--ads-accent', t.accent);
     restoreSite();
     themeHue = t.hue;
+    themeSat = t.sat == null ? 1 : t.sat;
     if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
     if (themeHue == null || !document.body) return;
     recheck(document.documentElement); recheck(document.body);
@@ -842,47 +846,62 @@
     let h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
     return { h: h * 60, s, l };
   }
-  // Синий цвет сайта -> тот же оттенок светлоты, но в цвете темы.
+  // Цвет в оттенке темы (у чёрной темы насыщенность 0, то есть оттенки серого).
+  function tint(s, l, a) {
+    return 'hsla(' + themeHue + ',' + Math.round(s * themeSat * 100) + '%,' + (Math.round(l * 1000) / 10) + '%,' + a + ')';
+  }
   function shifted(value, prop) {
     const c = parseRgb(value);
-    if (!c || c.a < 0.2) return null;
+    if (!c || c.a < 0.05) return null;
     const { h, s, l } = toHsl(c);
-    // Синие акценты сайта -> цвет темы.
-    if (h >= 190 && h <= 240 && s >= 0.25 && l >= 0.1 && l <= 0.8)
-      return 'hsla(' + themeHue + ',' + Math.round(s * 100) + '%,' + Math.round(l * 100) + '%,' + c.a + ')';
-    // Тёмный серый фон (страница, колонки, пузыри, поля) -> тёмный фон с оттенком темы.
-    if (prop === 'background-color' && s < 0.3 && l < 0.32 && c.a >= 0.5)
-      return 'hsla(' + themeHue + ',' + Math.round(26 + (0.32 - l) * 40) + '%,' + Math.round(Math.max(l, 0.045) * 100) + '%,' + c.a + ')';
-    // Светлый нейтральный фон (белый, светло-серый) -> светлый фон с оттенком темы.
-    // В Chrome с принудительной тёмной темой он показывается тёмным в цвете темы.
-    if (prop === 'background-color' && s < 0.45 && l > 0.8 && c.a >= 0.5)
-      return lightTint(l, c.a);
+    const accent = h >= 170 && h <= 250 && s >= 0.25 && l >= 0.1 && l <= 0.8; // синие/бирюзовые акценты сайта
+    const dim = themeSat ? 1 : 0.75; // чёрная тема темнее
+    if (prop === 'background-color') {
+      if (accent) return tint(s, themeSat ? l : Math.min(l, 0.3), c.a);
+      if (l > 0.8 && s < 0.45) return tint(0.3, (0.07 + (l - 0.8) * 0.5) * dim, c.a);      // белые и светлые поверхности
+      if (l > 0.8) return tint(0.45, 0.21 * dim, c.a);                                    // светлые цветные (твои пузыри) — чуть светлее и цветнее
+      if (s < 0.3 && l >= 0.32) return tint(0.25, (0.16 + (l - 0.32) * 0.25) * dim, c.a);  // серые плашки
+      if (s < 0.3) return tint(0.3, Math.max(l, 0.045) * dim, c.a);                      // уже тёмное
+      return null;
+    }
+    if (prop === 'border-color') {
+      if (accent) return tint(s, l, c.a);
+      if (l > 0.6 || s < 0.3) return tint(0.25, 0.26 * (themeSat ? 1 : 0.9), c.a);
+      return null;
+    }
+    // Текст и иконки: тёмное -> светлое, синие акценты -> светлый оттенок темы.
+    if (accent && s >= 0.45) return tint(Math.max(s, 0.5), Math.max(l, 0.66), c.a);
+    if (s < 0.45 && l < 0.8) return tint(0.12, 0.93 - l * 0.35, c.a);
     return null;
   }
-  // Светлый фон сайта -> мягкий пастельный в цвете темы (белые карточки светлее, подложка чуть темнее).
-  function lightTint(l, alpha) {
-    const L = 0.84 + (l - 0.8) * 0.65;
-    return 'hsla(' + themeHue + ',60%,' + (Math.round(L * 1000) / 10) + '%,' + alpha + ')';
-  }
-  const THEME_PROPS = [['background-color', 'adsBg'], ['color', 'adsFg'], ['border-color', 'adsBd']];
+  const THEME_PROPS = [['background-color', 'adsBg'], ['background-image', 'adsBi'], ['color', 'adsFg'], ['border-color', 'adsBd'], ['fill', 'adsFi'], ['stroke', 'adsSt']];
   function recheck(el) {
-    if (el.closest('#ads-dock, #ads-fx, #ads-aurora') || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(el.tagName)) return;
-    // Снять свою перекраску, посмотреть исходный цвет, перекрасить снова, если он всё ещё синий.
+    if (el.closest('#ads-dock, #ads-fx, #ads-aurora') || /^(IMG|VIDEO|CANVAS|IFRAME|image)$/.test(el.tagName)) return;
+    const svg = el instanceof SVGElement;
+    // Снять свою перекраску, посмотреть исходный цвет, перекрасить снова.
     for (const [prop, key] of THEME_PROPS) {
       if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
     }
     const cs = getComputedStyle(el);
     for (const [prop, key] of THEME_PROPS) {
-      const v = shifted(prop === 'border-color' ? cs.borderTopColor : cs.getPropertyValue(prop), prop);
+      if ((prop === 'fill' || prop === 'stroke') && !svg) continue;
+      const raw = prop === 'border-color' ? cs.borderTopColor : cs.getPropertyValue(prop);
+      let v;
+      if (prop === 'background-image') {
+        // Градиенты (выбранный чат, кнопки): перекрашиваем каждый цвет внутри.
+        if (!/gradient/.test(raw) || /url\(/.test(raw)) continue;
+        v = raw.replace(/rgba?\([^)]*\)/g, (m) => shifted(m, 'background-color') || m);
+        if (v === raw) continue;
+      } else v = shifted(raw, prop === 'fill' || prop === 'stroke' ? 'color' : prop);
       if (v) { el.dataset[key] = el.style.getPropertyValue(prop) || ''; el.style.setProperty(prop, v, 'important'); }
     }
   }
   function recolorTree(rootEl) {
     const all = rootEl.querySelectorAll('*');
-    for (let i = 0; i < all.length && i < 8000; i++) recheck(all[i]);
+    for (let i = 0; i < all.length && i < 12000; i++) recheck(all[i]);
   }
   function restoreSite() {
-    document.querySelectorAll('[data-ads-bg],[data-ads-fg],[data-ads-bd]').forEach((el) => {
+    document.querySelectorAll('[data-ads-bg],[data-ads-bi],[data-ads-fg],[data-ads-bd],[data-ads-fi],[data-ads-st]').forEach((el) => {
       for (const [prop, key] of THEME_PROPS) {
         if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
       }
@@ -900,7 +919,7 @@
     css.id = 'ads-fx-css';
     css.textContent = `
 #ads-fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640}
-#ads-aurora{position:fixed;inset:-20%;pointer-events:none;z-index:2147483639;mix-blend-mode:multiply;opacity:.16;
+#ads-aurora{position:fixed;inset:-20%;pointer-events:none;z-index:2147483639;mix-blend-mode:screen;opacity:.22;
   background:radial-gradient(40% 35% at 20% 30%,var(--ads-accent,#6d5dfc),transparent 70%),
              radial-gradient(35% 30% at 80% 20%,#22d3ee,transparent 70%),
              radial-gradient(45% 40% at 60% 85%,#a21caf,transparent 70%);
