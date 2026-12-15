@@ -855,7 +855,7 @@
       return 'hsla(' + themeHue + ',' + Math.round(26 + (0.32 - l) * 40) + '%,' + Math.round(Math.max(l, 0.045) * 100) + '%,' + c.a + ')';
     // Светлый нейтральный фон (белый, светло-серый) -> светлый фон с оттенком темы.
     // В Chrome с принудительной тёмной темой он показывается тёмным в цвете темы.
-    if (prop === 'background-color' && s < 0.3 && l > 0.8 && c.a >= 0.5)
+    if (prop === 'background-color' && s < 0.45 && l > 0.8 && c.a >= 0.5)
       return lightTint(l, c.a);
     return null;
   }
