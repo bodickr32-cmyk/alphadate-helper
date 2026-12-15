@@ -1007,28 +1007,227 @@
   chrome.storage.onChanged.addListener((ch) => { if ('adsTheme' in ch) applyTheme(ch.adsTheme.newValue || 'classic'); });
 
   // ===================== Эффекты поверх сайта (не мешают кликам) =====================
-  let fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null;
-  function fxAccent() { return getComputedStyle(document.documentElement).getPropertyValue('--ads-accent').trim() || '#6d5dfc'; }
+  // Частицы на трёх планах глубины, со свечением из заранее нарисованных спрайтов, движение по времени.
+  let fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null, fxSprites = null, fxLast = 0, fxT = 0;
+  function fxAccent() { return getComputedStyle(document.documentElement).getPropertyValue('--ads-accent').trim() || '#a855f7'; }
+  function fxRgb(hex) {
+    const n = normColor(hex) || 'rgb(168,85,247)';
+    const m = n.match(/\d+(\.\d+)?/g).map(Number);
+    return { r: m[0], g: m[1], b: m[2] };
+  }
+  const rgba = (c, a) => 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + a + ')';
+  const mix = (c, d, k) => ({ r: Math.round(c.r + (d.r - c.r) * k), g: Math.round(c.g + (d.g - c.g) * k), b: Math.round(c.b + (d.b - c.b) * k) });
+  const WHITE = { r: 255, g: 255, b: 255 }, BLACK = { r: 0, g: 0, b: 0 };
+
   function ensureFxCss() {
     if (document.getElementById('ads-fx-css')) return;
     const css = document.createElement('style');
     css.id = 'ads-fx-css';
     css.textContent = `
-#ads-fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640}
-#ads-aurora{position:fixed;inset:-20%;pointer-events:none;z-index:2147483639;mix-blend-mode:screen;opacity:.22;
-  background:radial-gradient(40% 35% at 20% 30%,var(--ads-accent,#6d5dfc),transparent 70%),
-             radial-gradient(35% 30% at 80% 20%,#22d3ee,transparent 70%),
-             radial-gradient(45% 40% at 60% 85%,#a21caf,transparent 70%);
-  animation:adsAurora 18s ease-in-out infinite alternate}
-@keyframes adsAurora{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(4%,-3%) rotate(6deg)}100%{transform:translate(-4%,3%) rotate(-5deg)}}
+#ads-fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640;
+  -webkit-mask-image:radial-gradient(ellipse 55% 50% at 55% 52%,rgba(0,0,0,.28) 0%,rgba(0,0,0,.55) 50%,#000 85%);
+          mask-image:radial-gradient(ellipse 55% 50% at 55% 52%,rgba(0,0,0,.28) 0%,rgba(0,0,0,.55) 50%,#000 85%)}
+#ads-aurora{position:fixed;inset:0;pointer-events:none;z-index:2147483639;overflow:hidden;mix-blend-mode:screen;opacity:.6}
+#ads-aurora i{position:absolute;border-radius:50%;will-change:transform}
+#ads-aurora i:nth-child(1){width:65vmax;height:65vmax;left:-20vmax;top:-25vmax;filter:blur(80px);opacity:.42;
+  background:radial-gradient(circle,var(--ads-accent,#a855f7) 0%,transparent 62%);animation:adsA1 28s ease-in-out infinite alternate}
+#ads-aurora i:nth-child(2){width:55vmax;height:55vmax;right:-22vmax;top:-12vmax;filter:blur(80px);opacity:.28;
+  background:radial-gradient(circle,#22d3ee 0%,transparent 62%);animation:adsA2 34s ease-in-out infinite alternate}
+#ads-aurora i:nth-child(3){width:60vmax;height:60vmax;left:18vw;bottom:-38vmax;filter:blur(90px);opacity:.32;
+  background:radial-gradient(circle,#d946ef 0%,transparent 62%);animation:adsA3 40s ease-in-out infinite alternate}
+#ads-aurora i:nth-child(4){width:150vw;height:26vh;left:-25vw;top:6vh;filter:blur(55px);opacity:.22;border-radius:50%;
+  background:linear-gradient(90deg,transparent 5%,var(--ads-accent,#a855f7) 30%,#2dd4bf 55%,#a78bfa 75%,transparent 95%);
+  transform:rotate(-7deg);animation:adsA4 22s ease-in-out infinite alternate}
+@keyframes adsA1{to{transform:translate(28vw,18vh) scale(1.25)}}
+@keyframes adsA2{to{transform:translate(-24vw,28vh) scale(.85)}}
+@keyframes adsA3{to{transform:translate(16vw,-24vh) scale(1.18)}}
+@keyframes adsA4{0%{transform:rotate(-7deg) translateY(0) scaleX(1)}50%{transform:rotate(-2deg) translateY(5vh) scaleX(1.12)}100%{transform:rotate(5deg) translateY(2vh) scaleX(.95)}}
 html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important}
-#ads-dock.fx-glow{animation:adsGlow 3.2s ease-in-out infinite}
-@keyframes adsGlow{0%,100%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 0 transparent}50%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 18px 2px var(--ads-accent,#6d5dfc)}}
+#ads-dock.fx-glow{animation:adsGlow 4s ease-in-out infinite}
+@keyframes adsGlow{0%,100%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 0 transparent}50%{box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 22px 1px var(--ads-accent,#6d5dfc)}}
 `;
     document.head.appendChild(css);
   }
+
+  // ---------- Спрайты (рисуются один раз на тему) ----------
+  function sprite(size, draw) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    draw(c.getContext('2d'), size);
+    return c;
+  }
+  function glowDot(color, core, size) {
+    return sprite(size, (g, s) => {
+      const h = s / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
+      gr.addColorStop(0, rgba(WHITE, core));
+      gr.addColorStop(0.12, rgba(WHITE, core * 0.9));
+      gr.addColorStop(0.28, rgba(mix(color, WHITE, 0.5), core * 0.6));
+      gr.addColorStop(0.6, rgba(color, 0.16));
+      gr.addColorStop(1, rgba(color, 0));
+      g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    });
+  }
+  function heartPath(g, x, y, s) {
+    g.beginPath();
+    g.moveTo(x, y + s * 0.28);
+    g.bezierCurveTo(x, y + s * 0.02, x - s * 0.5, y - s * 0.02, x - s * 0.5, y + s * 0.3);
+    g.bezierCurveTo(x - s * 0.5, y + s * 0.58, x - s * 0.08, y + s * 0.74, x, y + s * 0.92);
+    g.bezierCurveTo(x + s * 0.08, y + s * 0.74, x + s * 0.5, y + s * 0.58, x + s * 0.5, y + s * 0.3);
+    g.bezierCurveTo(x + s * 0.5, y - s * 0.02, x, y + s * 0.02, x, y + s * 0.28);
+    g.closePath();
+  }
+  function buildSprites(name) {
+    const acc = fxRgb(fxAccent());
+    if (name === 'snow') return {
+      sharp: glowDot({ r: 220, g: 235, b: 255 }, 1, 32),
+      soft: sprite(64, (g, s) => { const h = s / 2, gr = g.createRadialGradient(h, h, 0, h, h, h); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(0.5, 'rgba(225,235,255,.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); })
+    };
+    if (name === 'hearts') {
+      const mk = (blur) => sprite(96, (g, s) => {
+        const sz = s * 0.5, x = s / 2, y = s / 2 - sz * 0.46;
+        g.shadowColor = rgba(acc, 0.9); g.shadowBlur = blur;
+        const gr = g.createLinearGradient(0, y, 0, y + sz);
+        gr.addColorStop(0, rgba(mix(acc, WHITE, 0.45), 1));
+        gr.addColorStop(0.55, rgba(acc, 1));
+        gr.addColorStop(1, rgba(mix(acc, BLACK, 0.35), 1));
+        g.fillStyle = gr; heartPath(g, x, y, sz); g.fill();
+        g.shadowBlur = 0;
+        g.fillStyle = 'rgba(255,255,255,.55)';
+        g.beginPath(); g.ellipse(x - sz * 0.22, y + sz * 0.27, sz * 0.09, sz * 0.05, -0.6, 0, 6.283); g.fill();
+      });
+      return { sharp: mk(14), soft: sprite(96, (g, s) => { g.filter = 'blur(5px)'; g.drawImage(mk(0), 0, 0); }) };
+    }
+    if (name === 'sparkles') {
+      const mk = (c) => sprite(96, (g, s) => {
+        const h = s / 2;
+        const glow = g.createRadialGradient(h, h, 0, h, h, h * 0.45);
+        glow.addColorStop(0, 'rgba(255,255,255,1)'); glow.addColorStop(0.25, rgba(c, 0.7)); glow.addColorStop(1, rgba(c, 0));
+        g.fillStyle = glow; g.fillRect(0, 0, s, s);
+        g.globalCompositeOperation = 'lighter';
+        for (const [len, w, rot] of [[h, 1.6, 0], [h, 1.6, Math.PI / 2], [h * 0.55, 1, Math.PI / 4], [h * 0.55, 1, -Math.PI / 4]]) {
+          g.save(); g.translate(h, h); g.rotate(rot);
+          const lg = g.createLinearGradient(-len, 0, len, 0);
+          lg.addColorStop(0, rgba(c, 0)); lg.addColorStop(0.5, 'rgba(255,255,255,.95)'); lg.addColorStop(1, rgba(c, 0));
+          g.fillStyle = lg; g.fillRect(-len, -w / 2, len * 2, w);
+          g.restore();
+        }
+      });
+      return { gold: mk({ r: 255, g: 205, b: 110 }), acc: mk(mix(acc, WHITE, 0.25)) };
+    }
+    if (name === 'bubbles') return {
+      sharp: sprite(96, (g, s) => {
+        const h = s / 2, r = h - 3;
+        const body = g.createRadialGradient(h, h, r * 0.55, h, h, r);
+        body.addColorStop(0, rgba(acc, 0.02)); body.addColorStop(0.8, rgba(mix(acc, WHITE, 0.3), 0.16)); body.addColorStop(1, rgba(mix(acc, WHITE, 0.6), 0.55));
+        g.fillStyle = body; g.beginPath(); g.arc(h, h, r, 0, 6.283); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1.2; g.beginPath(); g.arc(h, h, r - 0.6, 0, 6.283); g.stroke();
+        const spec = g.createRadialGradient(h - r * 0.42, h - r * 0.42, 0, h - r * 0.42, h - r * 0.42, r * 0.32);
+        spec.addColorStop(0, 'rgba(255,255,255,.95)'); spec.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = spec; g.beginPath(); g.arc(h - r * 0.42, h - r * 0.42, r * 0.32, 0, 6.283); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); g.arc(h, h, r * 0.72, 0.15 * Math.PI, 0.42 * Math.PI); g.stroke();
+      })
+    };
+    if (name === 'fireflies') {
+      const fly = (col) => sprite(64, (g, s) => {
+        const h = s / 2, gr = g.createRadialGradient(h, h, 0, h, h, h);
+        gr.addColorStop(0, 'rgba(255,255,240,1)');
+        gr.addColorStop(0.08, rgba(col, 1));
+        gr.addColorStop(0.25, rgba(col, 0.5));
+        gr.addColorStop(0.55, rgba(col, 0.12));
+        gr.addColorStop(1, rgba(col, 0));
+        g.fillStyle = gr; g.fillRect(0, 0, s, s);
+      });
+      return { warm: fly({ r: 255, g: 190, b: 60 }), acc: fly(mix(acc, WHITE, 0.15)) };
+    }
+    return null;
+  }
+
+  // ---------- Частицы ----------
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function newPart(kind, initial) {
+    const W = innerWidth, H = innerHeight, z = rnd(0.25, 1);
+    const p = { z, x: rnd(-20, W + 20), ph: rnd(0, 6.283), age: 0 };
+    if (kind === 'snow') { p.y = initial ? rnd(-20, H) : rnd(-60, -10); p.size = 6 + z * 14; p.vy = 0.35 + z * 0.95; }
+    else if (kind === 'hearts') { p.y = initial ? rnd(H * 0.2, H + 40) : H + rnd(20, 80); p.size = 22 + z * 40; p.vy = -(0.25 + z * 0.55); }
+    else if (kind === 'bubbles') { p.y = initial ? rnd(H * 0.1, H + 40) : H + rnd(20, 80); p.size = 16 + z * 42; p.vy = -(0.3 + z * 0.7); }
+    else if (kind === 'sparkles') { p.y = rnd(0, H); p.life = rnd(70, 160); p.size = 26 + z * 50; p.rot = rnd(0, 1.57); p.gold = Math.random() < 0.6; }
+    else if (kind === 'fireflies') { p.y = rnd(0, H); p.vx = rnd(-0.3, 0.3); p.vy = rnd(-0.3, 0.3); p.size = 26 + z * 44; p.warm = Math.random() < 0.55; p.sp = rnd(0.02, 0.05); }
+    return p;
+  }
+  function fxCount(kind) {
+    const area = innerWidth * innerHeight;
+    const per = { snow: 11000, hearts: 52000, bubbles: 60000, sparkles: 38000, fireflies: 42000 }[kind] || 50000;
+    return Math.max(10, Math.min(kind === 'snow' ? 140 : 45, Math.round(area / per)));
+  }
+  function fxFrame(now) {
+    fxRaf = requestAnimationFrame(fxFrame);
+    if (document.hidden || !fxCtx || !fxSprites) { fxLast = now; return; }
+    const dt = Math.min(3, (now - (fxLast || now)) / 16.67) || 1;
+    fxLast = now; fxT += dt;
+    const c = fxCtx, W = innerWidth, H = innerHeight, S = fxSprites;
+    c.clearRect(0, 0, W, H);
+    const wind = Math.sin(fxT * 0.004) * 0.45 + Math.sin(fxT * 0.0011) * 0.3;
+    c.globalCompositeOperation = fxName === 'hearts' ? 'source-over' : 'lighter';
+    for (let i = 0; i < fxParts.length; i++) {
+      const p = fxParts[i];
+      p.age += dt;
+      let alpha = 1, img, sz = p.size, rot = 0;
+      if (fxName === 'snow') {
+        p.y += p.vy * dt;
+        p.x += (wind * (0.4 + p.z) + Math.sin(fxT * 0.02 + p.ph) * 0.35 * p.z) * dt;
+        if (p.y > H + 20) { fxParts[i] = newPart('snow'); continue; }
+        if (p.x > W + 30) p.x = -30; else if (p.x < -30) p.x = W + 30;
+        img = p.z < 0.5 ? S.soft : S.sharp;
+        if (p.z < 0.5) sz *= 1.8;
+        alpha = (0.45 + 0.55 * p.z) * Math.min(1, p.age / 40);
+      } else if (fxName === 'hearts' || fxName === 'bubbles') {
+        p.y += p.vy * dt;
+        p.x += Math.sin(fxT * 0.018 + p.ph) * 0.45 * dt * (0.5 + p.z);
+        if (p.y < -60) { fxParts[i] = newPart(fxName); continue; }
+        const fromBottom = (H - p.y) / H;
+        alpha = Math.min(1, Math.max(0, (H + 40 - p.y) / (H * 0.18))) * Math.min(1, Math.max(0, p.y / (H * 0.35)));
+        if (fxName === 'hearts') {
+          img = p.z < 0.45 ? S.soft : S.sharp;
+          rot = Math.sin(fxT * 0.02 + p.ph) * 0.28;
+          sz *= 1 + Math.sin(fxT * 0.08 + p.ph) * 0.05;
+          alpha *= 0.5 + 0.5 * p.z;
+        } else {
+          img = S.sharp;
+          sz *= 1 + Math.sin(fxT * 0.06 + p.ph) * 0.03;
+          alpha *= (0.45 + 0.5 * p.z) * (fromBottom > 0.85 ? Math.max(0, (1 - fromBottom) / 0.15) : 1);
+        }
+      } else if (fxName === 'sparkles') {
+        const k = p.age / p.life;
+        if (k >= 1) { fxParts[i] = newPart('sparkles'); continue; }
+        p.y -= 0.12 * dt * p.z;
+        alpha = Math.sin(Math.PI * k) * (0.6 + 0.4 * p.z);
+        sz *= 0.6 + 0.6 * Math.sin(Math.PI * k);
+        rot = p.rot + k * 0.6;
+        img = p.gold ? S.gold : S.acc;
+      } else if (fxName === 'fireflies') {
+        p.vx += rnd(-0.03, 0.03) * dt; p.vy += rnd(-0.03, 0.03) * dt;
+        p.vx *= 0.985; p.vy *= 0.985;
+        p.x += p.vx * dt * (0.6 + p.z); p.y += p.vy * dt * (0.6 + p.z);
+        if (p.x < -30) p.x = W + 30; else if (p.x > W + 30) p.x = -30;
+        if (p.y < -30) p.y = H + 30; else if (p.y > H + 30) p.y = -30;
+        const pulse = 0.5 + 0.5 * Math.sin(fxT * p.sp + p.ph);
+        alpha = (0.35 + 0.65 * pulse) * (0.65 + 0.35 * p.z) * Math.min(1, p.age / 60);
+        img = p.warm ? S.warm : S.acc;
+        sz *= 0.85 + 0.3 * pulse;
+      }
+      if (!img || alpha <= 0.01) continue;
+      c.globalAlpha = Math.min(1, alpha);
+      if (rot) {
+        c.save(); c.translate(p.x, p.y); c.rotate(rot);
+        c.drawImage(img, -sz / 2, -sz / 2, sz, sz);
+        c.restore();
+      } else c.drawImage(img, p.x - sz / 2, p.y - sz / 2, sz, sz);
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
+  }
   function stopFx() {
-    cancelAnimationFrame(fxRaf); fxRaf = 0; fxParts = [];
+    cancelAnimationFrame(fxRaf); fxRaf = 0; fxParts = []; fxSprites = null;
     if (fxCanvas) { fxCanvas.remove(); fxCanvas = null; fxCtx = null; }
     if (fxAurora) { fxAurora.remove(); fxAurora = null; }
     const d = document.getElementById('ads-dock'); if (d) d.classList.remove('fx-glow');
@@ -1038,77 +1237,35 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     fxCanvas.width = innerWidth * dpr; fxCanvas.height = innerHeight * dpr;
     fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // При изменении размера окна подстраиваем число частиц.
+    if (fxName !== 'none' && fxName !== 'aurora') {
+      const n = fxCount(fxName);
+      while (fxParts.length < n) fxParts.push(newPart(fxName, true));
+      fxParts.length = Math.min(fxParts.length, n);
+    }
   }
   window.addEventListener('resize', sizeFx);
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  function newPart(kind, initial) {
-    const W = innerWidth, H = innerHeight;
-    if (kind === 'snow') return { x: rnd(0, W), y: initial ? rnd(0, H) : -10, r: rnd(1, 3.4), vy: rnd(0.4, 1.3), sway: rnd(0, 6.28), a: rnd(0.5, 0.95) };
-    if (kind === 'hearts') return { x: rnd(0, W), y: initial ? rnd(0, H) : H + 20, r: rnd(6, 13), vy: -rnd(0.35, 0.9), sway: rnd(0, 6.28), a: rnd(0.3, 0.6) };
-    if (kind === 'bubbles') return { x: rnd(0, W), y: initial ? rnd(0, H) : H + 20, r: rnd(4, 14), vy: -rnd(0.3, 0.9), sway: rnd(0, 6.28), a: rnd(0.2, 0.45) };
-    return { x: rnd(0, W), y: rnd(0, H), r: rnd(3, 7), t: rnd(0, 6.28), sp: rnd(0.02, 0.05) }; // sparkles
-  }
-  function heart(c, x, y, s) {
-    c.beginPath();
-    c.moveTo(x, y + s * 0.3);
-    c.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3);
-    c.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s);
-    c.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3);
-    c.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3);
-    c.fill();
-  }
-  function star(c, x, y, s) {
-    c.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const ang = i * Math.PI / 4, rr = i % 2 ? s * 0.28 : s;
-      c.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
-    }
-    c.closePath(); c.fill();
-  }
-  function fxFrame() {
-    fxRaf = requestAnimationFrame(fxFrame);
-    if (document.hidden || !fxCtx) return;
-    const c = fxCtx, W = innerWidth, H = innerHeight, acc = fxAccent();
-    c.clearRect(0, 0, W, H);
-    for (let i = 0; i < fxParts.length; i++) {
-      const p = fxParts[i];
-      if (fxName === 'sparkles') {
-        p.t += p.sp;
-        const a = Math.max(0, Math.sin(p.t));
-        if (p.t > Math.PI) { fxParts[i] = newPart('sparkles'); continue; }
-        c.globalAlpha = a * 0.9; c.fillStyle = i % 3 ? '#e0a100' : acc;
-        star(c, p.x, p.y, p.r * (0.6 + a * 0.6));
-        continue;
-      }
-      p.sway += 0.015; p.y += p.vy; p.x += Math.sin(p.sway) * 0.4;
-      if (p.y > H + 30 || p.y < -30) { fxParts[i] = newPart(fxName); continue; }
-      c.globalAlpha = p.a;
-      if (fxName === 'snow') { c.fillStyle = '#fff'; c.strokeStyle = 'rgba(90,110,150,.55)'; c.lineWidth = 0.8; c.beginPath(); c.arc(p.x, p.y, p.r + 0.6, 0, 6.283); c.fill(); c.stroke(); }
-      else if (fxName === 'hearts') { c.fillStyle = acc; heart(c, p.x, p.y, p.r); }
-      else { c.strokeStyle = acc; c.lineWidth = 1.3; c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.stroke(); }
-    }
-    c.globalAlpha = 1;
-  }
   function applyEffect(name) {
     stopFx();
-    fxName = name || 'none';
+    fxName = name === 'snow' || name === 'hearts' || name === 'sparkles' || name === 'bubbles' || name === 'fireflies' || name === 'aurora' ? name : 'none';
     if (fxName === 'none' || !document.body) return;
     ensureFxCss();
     const d = document.getElementById('ads-dock'); if (d) d.classList.add('fx-glow');
     if (fxName === 'aurora') {
       fxAurora = document.createElement('div'); fxAurora.id = 'ads-aurora';
+      fxAurora.innerHTML = '<i></i><i></i><i></i><i></i>';
       document.body.appendChild(fxAurora);
       return;
     }
+    fxSprites = buildSprites(fxName);
     fxCanvas = document.createElement('canvas'); fxCanvas.id = 'ads-fx';
     fxCtx = fxCanvas.getContext('2d');
     document.body.appendChild(fxCanvas);
     sizeFx();
-    const n = { snow: 70, hearts: 16, bubbles: 22, sparkles: 28 }[fxName] || 20;
-    for (let i = 0; i < n; i++) fxParts.push(newPart(fxName, true));
-    fxFrame();
+    fxParts.sort((a, b) => a.z - b.z); // дальние рисуем первыми
+    fxLast = 0;
+    fxRaf = requestAnimationFrame(fxFrame);
   }
-  // Скрин для Telegram делаем без эффектов.
   async function approvalWithCleanShot(msg) {
     document.documentElement.classList.add('ads-noeffects');
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1116,7 +1273,10 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     finally { document.documentElement.classList.remove('ads-noeffects'); }
   }
   chrome.storage.local.get('adsEffect').then((s) => applyEffect(s.adsEffect || 'none')).catch(() => {});
-  chrome.storage.onChanged.addListener((ch) => { if ('adsEffect' in ch) applyEffect(ch.adsEffect.newValue || 'none'); });
+  chrome.storage.onChanged.addListener((ch) => {
+    if ('adsEffect' in ch) applyEffect(ch.adsEffect.newValue || 'none');
+    else if ('adsTheme' in ch && fxName !== 'none') setTimeout(() => applyEffect(fxName), 60); // цвета эффекта под новую тему
+  });
 
 
   // ===================== Панель расширения =====================
