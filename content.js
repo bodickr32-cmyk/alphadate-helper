@@ -792,7 +792,7 @@
   const THEMES = {
     classic: { hue: null, bg1: '#1c1e2a', bg2: '#11121a', btn: 'linear-gradient(135deg,#6366f1,#a855f7)', accent: '#7c83ff', accent2: '#c084fc', glyph: 'spark', fx: 'sparkles' },
     black:   { hue: 0, sat: 0, accHue: 350, accSat: 0.78, bg1: '#151517', bg2: '#060607', btn: 'linear-gradient(135deg,#e11d48,#7f1d1d)', accent: '#e11d48', accent2: '#7f1d1d', glyph: 'skull', fx: 'skulls',
-      bgArt: 'art/black.webp', bgBlur: 9, bgDim: 0.6, bgCaption: 'Выбери чат, чтобы начать', bgCapColor: '#f4f1ea' },
+      bgArt: null, bgBlur: 9, bgDim: 0.6, bgCaption: 'Выбери чат, чтобы начать', bgCapColor: '#f4f1ea' }, // фон-картинка выключен: не сочетался
     violet:  { hue: 272, accHue: 284, bg1: '#21163a', bg2: '#0f0a1c', btn: 'linear-gradient(135deg,#8b5cf6,#d946ef)', accent: '#a855f7', accent2: '#ec4899', glyph: 'spark', fx: 'sparkles' },
     green:   { hue: 152, accHue: 145, bg1: '#0f2419', bg2: '#06110b', btn: 'linear-gradient(135deg,#22c55e,#0d9488)', accent: '#22c55e', accent2: '#14b8a6', glyph: 'gem', fx: 'fireflies' }
   };
