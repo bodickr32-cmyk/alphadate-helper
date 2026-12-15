@@ -384,10 +384,22 @@
       }
     } catch (e) { /* профиль не прочитался — обойдёмся без него */ }
     finally { fr.remove(); }
+    // Блок «идеальная пара / параметры девушки» (рост, возраст «от 0 до 0» и т.п.) — это не о нём, выкидываем целиком.
+    {
+      const lines = text.split('\n');
+      const cut = lines.findIndex((s) => /^(my perfect match|girl.?s appearance|моя идеальная пара|идеальная пара|внешность девушки)/i.test(s.trim()));
+      if (cut >= 0) text = lines.slice(0, cut).join('\n');
+    }
     text = text.split('\n').map((s) => s.trim())
-      .filter((s) => s && !/not specified|не указан/i.test(s) &&
+      .filter((s) => s && !/not specified|не указан|from 0 to 0|от 0 до 0|^\S[^:]{0,40}:\s*$/i.test(s) &&
         !/^(go to chat|go to letter|go to photo|go to video|перейти в чат|перейти к письму|перейти к фото|перейти к видео|онлайн|online|menu|меню|all chats|все чаты|unanswered|без ответа|favorites|избранное|dialogues|диалоги|personal|персональный|chance|шанс|maybe|возможно|special|специальный|letters|письма|posts|посты|сообщения|about me|обо мне|blog|блог)$/i.test(s))
       .join('\n').slice(0, 2000);
+    // Только имя/ID/зодиак/рост без живого текста — модели нечего взять, лучше без анкеты.
+    // Живое в анкете: хобби, работа, образование, цель на сайте или свободный текст о себе. Остальное (имя, ID, дата, рост, зодиак) не повод для инвайта.
+    const meaningful = text.split('\n').filter((s) =>
+      /^(hobby|хобби|job|profession|профессия|education|образование|purpose|цель)/i.test(s) ||
+      (s.length > 40 && !/:/.test(s.slice(0, 30)) && !/days till|дней до|\d{5,}/i.test(s) && s !== s.toUpperCase()));
+    if (!meaningful.length) text = '';
     profileCache.set(id, text);
     return text;
   }
