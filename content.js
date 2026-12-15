@@ -804,36 +804,6 @@
   const themeQueue = new Set();
   let themeTimer = null;
 
-  function applyTheme(name) {
-    const t = THEMES[name] || THEMES.classic;
-    const root = document.documentElement;
-    root.style.setProperty('--ads-bg', t.bg);
-    root.style.setProperty('--ads-border', t.border);
-    root.style.setProperty('--ads-head', t.head);
-    root.style.setProperty('--ads-btn', t.btn);
-    root.style.setProperty('--ads-accent', t.accent);
-    restoreSite();
-    themeHue = t.hue;
-    themeSat = t.sat == null ? 1 : t.sat;
-    if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
-    if (themeHue == null || !document.body) return;
-    recheck(document.documentElement); recheck(document.body);
-    recolorTree(document.body);
-    themeObserver = new MutationObserver((list) => {
-      for (const m of list) {
-        if (m.type === 'childList') m.addedNodes.forEach((n) => { if (n.nodeType === 1) themeQueue.add(n); });
-        else if (m.target.nodeType === 1) themeQueue.add(m.target);
-      }
-      if (!themeTimer) themeTimer = setTimeout(flushTheme, 250);
-    });
-    themeObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-  }
-  function flushTheme() {
-    themeTimer = null;
-    if (themeHue == null) { themeQueue.clear(); return; }
-    const items = [...themeQueue]; themeQueue.clear();
-    for (const el of items) { if (el.isConnected) { recheck(el); if (el.children.length) recolorTree(el); } }
-  }
   function parseRgb(s) {
     const m = String(s).match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/);
     return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] } : null;
@@ -858,8 +828,12 @@
     const dim = themeSat ? 1 : 0.75; // чёрная тема темнее
     if (prop === 'background-color') {
       if (accent) return tint(s, themeSat ? l : Math.min(l, 0.3), c.a);
-      if (l > 0.8 && s < 0.45) return tint(0.3, (0.07 + (l - 0.8) * 0.5) * dim, c.a);      // белые и светлые поверхности
-      if (l > 0.8) return tint(0.45, 0.21 * dim, c.a);                                    // светлые цветные (твои пузыри) — чуть светлее и цветнее
+      if (l > 0.8 && s < 0.3) return tint(0.3, (0.07 + (l - 0.8) * 0.5) * dim, c.a);       // белые и светлые поверхности
+      if (l > 0.8) {
+        // Светлые цветные: его пузыри почти белые (l≈0.97) -> тёмные; твои голубые (l≈0.89) -> светлее и в цвете темы.
+        const k = Math.min(1, Math.max(0, (0.98 - l) / 0.1));
+        return tint(0.3 + k * 0.4, 0.13 * dim + k * 0.12, c.a);
+      }
       if (s < 0.3 && l >= 0.32) return tint(0.25, (0.16 + (l - 0.32) * 0.25) * dim, c.a);  // серые плашки
       if (s < 0.3) return tint(0.3, Math.max(l, 0.045) * dim, c.a);                      // уже тёмное
       return null;
@@ -874,33 +848,155 @@
     if (s < 0.45 && l < 0.8) return tint(0.12, 0.93 - l * 0.35, c.a);
     return null;
   }
+  // Перекраска через стили: читаем правила сайта и подкладываем свои тёмные с !important.
+  // Так новые элементы, всплывашки, наведение и загрузка сразу тёмные, без белой вспышки.
+  function applyTheme(name) {
+    const t = THEMES[name] || THEMES.classic;
+    const root = document.documentElement;
+    root.style.setProperty('--ads-bg', t.bg);
+    root.style.setProperty('--ads-border', t.border);
+    root.style.setProperty('--ads-head', t.head);
+    root.style.setProperty('--ads-btn', t.btn);
+    root.style.setProperty('--ads-accent', t.accent);
+    restoreSite();
+    themeHue = t.hue;
+    themeSat = t.sat == null ? 1 : t.sat;
+    if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
+    if (themeHue == null || !document.body) return;
+    buildThemeCss();
+    document.querySelectorAll('[style]').forEach(recheck);
+    themeObserver = new MutationObserver((list) => {
+      let sheets = false;
+      for (const m of list) {
+        if (m.type === 'childList') {
+          m.addedNodes.forEach((n) => {
+            if (n.nodeType !== 1) return;
+            if (/^(STYLE|LINK)$/.test(n.tagName) && !/^ads-/.test(n.id)) sheets = true;
+            else themeQueue.add(n);
+          });
+        } else if (m.target.nodeType === 1) themeQueue.add(m.target);
+      }
+      if (sheets) { clearTimeout(themeCssTimer); themeCssTimer = setTimeout(buildThemeCss, 150); }
+      if (themeQueue.size && !themeTimer) themeTimer = setTimeout(flushTheme, 60);
+    });
+    themeObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+  }
+  let themeCssTimer = null;
+  function flushTheme() {
+    themeTimer = null;
+    if (themeHue == null) { themeQueue.clear(); return; }
+    const items = [...themeQueue]; themeQueue.clear();
+    for (const el of items) {
+      if (!el.isConnected) continue;
+      if (el.hasAttribute('style')) recheck(el);
+      el.querySelectorAll('[style]').forEach(recheck);
+    }
+    if (themeObserver) themeObserver.takeRecords(); // свои же правки стилей не обрабатываем повторно
+  }
+  // '#fff', '#a1b2c3', 'rgb(...)' -> 'rgb(...)'; остальное (var, названия) -> null
+  function normColor(v) {
+    v = String(v || '').trim();
+    let m = v.match(/^#([0-9a-f]{3,8})$/i);
+    if (m) {
+      let h = m[1];
+      if (h.length <= 4) h = h.split('').map((x) => x + x).join('');
+      const n = (i) => parseInt(h.slice(i, i + 2), 16);
+      return 'rgba(' + n(0) + ',' + n(2) + ',' + n(4) + ',' + (h.length === 8 ? (n(6) / 255).toFixed(3) : 1) + ')';
+    }
+    return /^rgba?\(/i.test(v) ? v : null;
+  }
+  function mapColor(v, kind) { const c = normColor(v); return c ? shifted(c, kind) : null; }
+  function mapGradient(v) {
+    if (!/gradient/.test(v) || /url\(/.test(v)) return null;
+    const out = v.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}\b/gi, (m) => mapColor(m, 'background-color') || m);
+    return out === v ? null : out;
+  }
+  function ruleDecls(st) {
+    let d = '';
+    let changed = false;
+    // Каждое цветовое свойство правила повторяем с !important: перекрашенное или как было.
+    // Иначе наше правило перебило бы более точное правило сайта (например, зелёный кружок «онлайн»).
+    const add = (prop, orig, val) => {
+      if (!orig) return;
+      if (val) changed = true;
+      d += prop + ':' + (val || orig) + ' !important;';
+    };
+    add('background-color', st.backgroundColor, mapColor(st.backgroundColor, 'background-color'));
+    add('background-image', st.backgroundImage, mapGradient(st.backgroundImage || ''));
+    add('color', st.color, mapColor(st.color, 'color'));
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const v = st.getPropertyValue('border-' + side + '-color');
+      add('border-' + side + '-color', v, mapColor(v, 'border-color'));
+    }
+    add('fill', st.fill, mapColor(st.fill, 'color'));
+    add('stroke', st.stroke, mapColor(st.stroke, 'color'));
+    for (let i = 0; i < st.length; i++) {
+      const p = st[i];
+      if (!p.startsWith('--')) continue;
+      const kind = /bg|background|surface|fill/i.test(p) ? 'background-color' : /border|line|stroke|divider/i.test(p) ? 'border-color' : /color|text|font/i.test(p) ? 'color' : null;
+      if (kind) { const v = mapColor(st.getPropertyValue(p), kind); if (v) { changed = true; d += p + ':' + v + ' !important;'; } }
+    }
+    return d;
+  }
+  function cssFromRules(rules, out) {
+    for (const r of rules) {
+      if (r.media && r.cssRules) {
+        const inner = []; cssFromRules(r.cssRules, inner);
+        if (inner.length) out.push('@media ' + r.media.mediaText + '{' + inner.join('') + '}');
+        continue;
+      }
+      if (!r.selectorText || !r.style || /#ads-|\.ads-/.test(r.selectorText)) continue;
+      const d = ruleDecls(r.style);
+      if (d) out.push(r.selectorText + '{' + d + '}');
+    }
+  }
+  let themeRuleCount = -1;
+  function countSiteRules() {
+    let n = 0;
+    for (const sh of document.styleSheets) {
+      if (sh.ownerNode && /^ads-/.test(sh.ownerNode.id || '')) continue;
+      try { n += sh.cssRules.length; } catch (e) { /* чужой домен */ }
+    }
+    return n;
+  }
+  setInterval(() => { if (themeHue != null && countSiteRules() !== themeRuleCount) buildThemeCss(); }, 1500);
+  function buildThemeCss() {
+    if (themeHue == null) return;
+    themeRuleCount = countSiteRules();
+    const out = [];
+    for (const sh of document.styleSheets) {
+      if (sh.ownerNode && /^ads-/.test(sh.ownerNode.id || '')) continue;
+      let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+      if (rules) cssFromRules(rules, out);
+    }
+    let el = document.getElementById('ads-theme-css');
+    if (!el) { el = document.createElement('style'); el.id = 'ads-theme-css'; }
+    // Цвет текста по умолчанию у сайта не задан (чёрный): делаем светлым, фон страницы тёмным.
+    out.unshift('html{color:' + shifted('rgb(0,0,0)', 'color') + ' !important;background-color:' + shifted('rgb(255,255,255)', 'background-color') + ' !important}');
+    el.textContent = out.join('\n');
+    // Наш лист последним, чтобы перекрывать стили сайта.
+    if (el.parentNode !== document.documentElement || el.nextSibling) document.documentElement.appendChild(el);
+    if (themeObserver) themeObserver.takeRecords();
+  }
+
+  // Запасной проход для цветов, заданных прямо в атрибуте style элемента.
   const THEME_PROPS = [['background-color', 'adsBg'], ['background-image', 'adsBi'], ['color', 'adsFg'], ['border-color', 'adsBd'], ['fill', 'adsFi'], ['stroke', 'adsSt']];
   function recheck(el) {
     if (el.closest('#ads-dock, #ads-fx, #ads-aurora') || /^(IMG|VIDEO|CANVAS|IFRAME|image)$/.test(el.tagName)) return;
-    const svg = el instanceof SVGElement;
-    // Снять свою перекраску, посмотреть исходный цвет, перекрасить снова.
     for (const [prop, key] of THEME_PROPS) {
-      if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
+      const cur = el.style.getPropertyValue(prop);
+      const ours = el.style.getPropertyPriority(prop) === 'important' && key in el.dataset;
+      const orig = ours ? el.dataset[key] : cur;
+      if (!orig) { if (key in el.dataset && !ours) delete el.dataset[key]; continue; }
+      const v = prop === 'background-image' ? mapGradient(orig)
+        : mapColor(orig, prop === 'fill' || prop === 'stroke' ? 'color' : prop);
+      // Нетронутые цвета тоже с приоритетом, иначе их перебьют наши правила из стилей.
+      if (v || !ours) { el.dataset[key] = orig; el.style.setProperty(prop, v || orig, 'important'); }
     }
-    const cs = getComputedStyle(el);
-    for (const [prop, key] of THEME_PROPS) {
-      if ((prop === 'fill' || prop === 'stroke') && !svg) continue;
-      const raw = prop === 'border-color' ? cs.borderTopColor : cs.getPropertyValue(prop);
-      let v;
-      if (prop === 'background-image') {
-        // Градиенты (выбранный чат, кнопки): перекрашиваем каждый цвет внутри.
-        if (!/gradient/.test(raw) || /url\(/.test(raw)) continue;
-        v = raw.replace(/rgba?\([^)]*\)/g, (m) => shifted(m, 'background-color') || m);
-        if (v === raw) continue;
-      } else v = shifted(raw, prop === 'fill' || prop === 'stroke' ? 'color' : prop);
-      if (v) { el.dataset[key] = el.style.getPropertyValue(prop) || ''; el.style.setProperty(prop, v, 'important'); }
-    }
-  }
-  function recolorTree(rootEl) {
-    const all = rootEl.querySelectorAll('*');
-    for (let i = 0; i < all.length && i < 12000; i++) recheck(all[i]);
   }
   function restoreSite() {
+    const css = document.getElementById('ads-theme-css');
+    if (css) css.remove();
     document.querySelectorAll('[data-ads-bg],[data-ads-bi],[data-ads-fg],[data-ads-bd],[data-ads-fi],[data-ads-st]').forEach((el) => {
       for (const [prop, key] of THEME_PROPS) {
         if (key in el.dataset) { el.style.removeProperty(prop); if (el.dataset[key]) el.style.setProperty(prop, el.dataset[key]); delete el.dataset[key]; }
