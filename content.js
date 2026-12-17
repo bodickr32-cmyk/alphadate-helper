@@ -1023,7 +1023,12 @@
       }
     });
   }
-  chrome.storage.local.get(['adsTheme', 'adsTune']).then((s) => { if (s.adsTune) tune = s.adsTune; applyTheme(s.adsTheme || 'classic'); }).catch(() => {});
+  // Тема, ползунки и вид читаются разом и применяются один раз: пересборка стилей темы дорогая.
+  chrome.storage.local.get(['adsTheme', 'adsTune', 'adsLook']).then((s) => {
+    if (s.adsTune) tune = s.adsTune;
+    look = { ...LOOK_DEF, ...(s.adsLook || {}) };
+    applyTheme(s.adsTheme || 'classic');
+  }).catch(() => {});
   let tuneTimer = null;
   chrome.storage.onChanged.addListener((ch) => {
     if ('adsTune' in ch) { tune = ch.adsTune.newValue || {}; clearTimeout(tuneTimer); tuneTimer = setTimeout(() => applyTheme(curTheme), 120); }
@@ -1151,7 +1156,7 @@
       const c = cardInfo(card);
       if (!c.man) continue;
       const textEl = card.querySelector('[class*="chat_block_item_middle_text"]');
-      const sig = c.time + '|' + (textEl ? textEl.innerText : '');
+      const sig = c.time + '|' + (textEl ? textEl.textContent : '');
       const prev = cardSig.get(c.key);
       cardSig.set(c.key, sig);
       if (cardsSeeded && prev && prev !== sig && c.fromMan) pulseUntil.set(c.key, now + 5300);
@@ -1194,16 +1199,10 @@
   setInterval(() => presetTick().catch(() => {}), 60000);
   setTimeout(() => presetTick().catch(() => {}), 3000);
 
-  chrome.storage.local.get('adsLook').then((s) => {
-    look = { ...LOOK_DEF, ...(s.adsLook || {}) };
-    applyTheme(curTheme);
-    applyLook();
-  }).catch(() => {});
   chrome.storage.onChanged.addListener((ch) => {
     if (!('adsLook' in ch)) return;
     look = { ...LOOK_DEF, ...(ch.adsLook.newValue || {}) };
-    applyTheme(curTheme);
-    applyLook();
+    applyTheme(curTheme); // внутри уже applyLook
     if (fxChoice !== 'none') setTimeout(() => applyEffect(fxChoice), 60); // цвет эффекта под акцент
   });
 
@@ -1414,6 +1413,21 @@
 
   // ===================== Эффекты поверх сайта (не мешают кликам) =====================
   // Частицы на трёх планах глубины, со свечением из заранее нарисованных спрайтов, движение по времени.
+  // Без видеокарты (аппаратное ускорение Chrome выключено) холст на весь экран очень дорогой:
+  // рисуем эффекты реже и с меньшим числом частиц, чтобы сайт не тормозил.
+  const FX_SLOW = (() => { try { const c = document.createElement('canvas'); return !(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch (e) { return true; } })();
+  const FX_STEP = FX_SLOW ? 66 : 0; // мс между кадрами эффекта: ~15 кадров без видеокарты, без ограничения с ней
+  // Без видеокарты: пока листаешь или переключаешь чат, эффект замирает, чтобы прокрутка шла плавно.
+  let fxPauseUntil = 0;
+  if (FX_SLOW) {
+    const pause = (ms) => { fxPauseUntil = performance.now() + ms; };
+    document.addEventListener('scroll', () => pause(700), { capture: true, passive: true });
+    document.addEventListener('wheel', () => pause(700), { capture: true, passive: true });
+    document.addEventListener('touchmove', () => pause(700), { capture: true, passive: true });
+    let href = location.href;
+    setInterval(() => { if (location.href !== href) { href = location.href; pause(1200); } }, 200);
+    document.documentElement.classList.add('ads-fx-slow');
+  }
   let fxChoice = 'none', fxName = 'none', fxRaf = 0, fxParts = [], fxCanvas = null, fxCtx = null, fxAurora = null, fxSprites = null, fxLast = 0, fxT = 0;
   function fxAccent() { return getComputedStyle(document.documentElement).getPropertyValue('--ads-accent').trim() || '#a855f7'; }
   function fxRgb(hex) {
@@ -1449,6 +1463,7 @@
 @keyframes adsA3{to{transform:translate(16vw,-24vh) scale(1.18)}}
 @keyframes adsA4{0%{transform:rotate(-7deg) translateY(0) scaleX(1)}50%{transform:rotate(-2deg) translateY(5vh) scaleX(1.12)}100%{transform:rotate(5deg) translateY(2vh) scaleX(.95)}}
 html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important}
+html.ads-fx-slow #ads-aurora i{animation:none!important}
 `;
     document.head.appendChild(css);
   }
@@ -1606,12 +1621,15 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
   function fxCount(kind) {
     const area = innerWidth * innerHeight;
     const per = { skulls: 30000, snow: 11000, hearts: 52000, bubbles: 60000, sparkles: 38000, fireflies: 42000 }[kind] || 50000;
-    return Math.max(10, Math.min(kind === 'snow' ? 140 : 45, Math.round(area / per)));
+    const n = Math.max(10, Math.min(kind === 'snow' ? 140 : 45, Math.round(area / per)));
+    return FX_SLOW ? Math.max(8, Math.round(n * 0.5)) : n;
   }
   function fxFrame(now) {
     fxRaf = requestAnimationFrame(fxFrame);
     if (document.hidden || !fxCtx || !fxSprites) { fxLast = now; return; }
-    const dt = Math.min(3, (now - (fxLast || now)) / 16.67) || 1;
+    if (FX_STEP && fxLast && now - fxLast < FX_STEP) return;
+    if (now < fxPauseUntil) { fxLast = now; return; } // холст не трогаем: браузеру нечего перерисовывать
+    const dt = Math.min(FX_STEP ? 5 : 3, (now - (fxLast || now)) / 16.67) || 1;
     fxLast = now; fxT += dt;
     const c = fxCtx, W = innerWidth, H = innerHeight, S = fxSprites;
     c.clearRect(0, 0, W, H);
@@ -1764,6 +1782,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 #ads-dock .ads-glow{position:absolute;width:230px;height:230px;right:-95px;top:-125px;border-radius:50%;pointer-events:none;z-index:0;
   background:radial-gradient(circle,var(--ads-accent,#7c83ff) 0%,transparent 66%);opacity:.34}
 #ads-dock.fx-glow .ads-glow{animation:adsGlowPulse 6s ease-in-out infinite}
+html.ads-fx-slow #ads-dock .ads-glow{animation:none}
 #ads-dock .ads-wm{position:absolute;right:-16px;bottom:-20px;width:118px;height:118px;color:#fff;opacity:.055;transform:rotate(-14deg);pointer-events:none;z-index:0}
 #ads-dock .ads-wm svg{display:block;width:100%;height:100%}
 #ads-dock.set .ads-wm,#ads-dock.min .ads-wm{display:none}
@@ -1889,7 +1908,8 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
       '<button class="ads-ib ads-gear" type="button" title="Настройки и темы">' + ICONS.sliders + '</button>' +
       '<button class="ads-ib ads-min" type="button" title="Свернуть / развернуть">' + ICONS.chevron + '</button></div>' +
       '<div class="ads-body"><div class="ads-stat"><span class="ads-led"></span><div class="ads-status"></div></div>' +
-      '<div class="ads-slot-hint"></div><div class="ads-row"></div></div>' +
+      '<div class="ads-slot-hint"></div><div class="ads-row"></div>' +
+      '</div>' +
       '<div class="ads-settings"></div>';
     paintDockTheme(dock);
     document.body.appendChild(dock);
