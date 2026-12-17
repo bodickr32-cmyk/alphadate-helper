@@ -26,13 +26,14 @@ async function ensureOffscreen() {
 }
 
 async function playSound(s) {
-  await ensureOffscreen();
-  await chrome.runtime.sendMessage({
-    target: 'offscreen',
-    type: 'PLAY',
-    volume: s.volume / 100,
-    custom: s.sound === 'custom' ? s.customSound : null
-  });
+  const msg = { target: 'offscreen', type: 'PLAY', volume: s.volume / 100, custom: s.sound === 'custom' ? s.customSound : null };
+  if (chrome.offscreen) {
+    try { await ensureOffscreen(); await chrome.runtime.sendMessage(msg); return; } catch (e) { /* ниже играем во вкладке */ }
+  }
+  // Телефон: фоновой страницы для звука нет, играем прямо во вкладке AlphaDate.
+  const tabs = await chrome.tabs.query({ url: ['*://alpha.date/*', '*://*.alpha.date/*'] }).catch(() => []);
+  const tab = tabs.find((t) => t.active) || tabs[0];
+  if (tab) await chrome.tabs.sendMessage(tab.id, msg).catch(() => {});
 }
 
 const notifTabs = new Map(); // id уведомления -> вкладка
@@ -72,7 +73,7 @@ const CORE_RULES = `
 ГЛАВНОЕ
 1. Реагируй на то, что он пишет СЕЙЧАС. Старое в переписке только фон.
 2. Ты женщина, о себе только в женском роде. Строки [ОН] написал он, строки [Я] ты. Верь подписям, а не роду слов: его текст машинно переведён.
-3. Факты только из данных. О себе только то, что есть в твоём профиле и анкете, ничего не сочиняй (работу, родину, поездки, что ты рядом). О его анкете и профиле не говори никогда.
+3. Факты только из данных. О себе только то, что есть в твоём профиле и анкете, ничего не сочиняй (работу, родину, поездки, что ты рядом). О его анкете и профиле не говори никогда. Фото и видео в переписке ты НЕ видишь: не описывай, что на них, где и когда они сняты, во что ты одета. Можно только упомянуть их в общем («как тебе фото?»).
 4. Одна мысль, простые разговорные слова, как в мессенджере с телефона. Без метафор и сравнений, без тире, кавычек и пафоса.
 5. В конце ровно один вопрос, на который легко ответить «да», «нет» или действием: позови его что-то сделать с тобой, брось лёгкий вызов или проверь догадку. Не проси его рассказать о себе (что любит, предпочитает, чем занят, как проводит время).
 6. Обращайся на «ты» или «вы», как раньше в переписке. Пиши по-русски, сайт переведёт сам.
@@ -296,10 +297,13 @@ async function deepseek(req) {
       'Нельзя: реагировать на своё сообщение, как будто он ответил (начинать с «хорошо», «ладно», «окей», «ну что»); извиняться или сдавать назад («поспешила», «слишком», «напугала», «забудь»); ' +
       'торопить его или просить ответить («ответишь?», «скажи», «жду ответа»); задавать тот же вопрос другими словами; резко прыгать на постороннюю тему. ' +
       'Нужно: в том же настроении и на ту же тему добавь ОДНУ новую деталь (что ты сейчас делаешь, чувствуешь или представляешь) и закончи коротким новым вопросом.' : '';
+    const mediaLast = followUp && /^\((?:ты отправила) (?:фото|видео)/.test(req.lastMine || '');
+    const MEDIA_RULE = mediaLast ? '\nТВОЁ ПОСЛЕДНЕЕ СООБЩЕНИЕ, ФОТО ИЛИ ВИДЕО. Ты не знаешь, что на нём. Ни слова о самом снимке: где, когда, как он сделан, что на нём, во что ты одета, почему выбрала. ' +
+      'Напиши короткую игривую фразу вдогонку про его реакцию или про вас двоих (например: «Надеюсь, не слишком отвлекла тебя от дел. Угадала, что понравится?»).' : '';
     const examplesKind = followUp ? 'молчит' : 'чат';
     sys =
       'Ты пишешь от лица женщины на сайте знакомств и ведёшь переписку с мужчиной. Напиши ОДНО следующее сообщение.\n' +
-      CORE_RULES + '\n\nСЕЙЧАС\n' + situation + FOLLOW_RULE + '\n' + lengthRule(followUp ? 0 : hisLen) +
+      CORE_RULES + '\n\nСЕЙЧАС\n' + situation + FOLLOW_RULE + MEDIA_RULE + '\n' + lengthRule(followUp ? 0 : hisLen) +
       examplesBlock(examples, examplesKind) + FORMAT_RULE +
       '\n\nТон: ' + tone + '.' + freeRule + instruction;
     user =
@@ -403,7 +407,7 @@ async function deepseek(req) {
   const meta = (s) => /одним вопросом|дежурн|да или нет|закрыт\S* вопрос|инвайт|анкет|профил|ваш профил|твой профил|твоём профил|вашем профил|первое сообщение|символ|эмодзи/i.test(s);
   // Вопрос в конце вытягивает из него рассказ о себе («а вы что предпочли бы», «как вы обычно»).
   const lastQuestion = (s) => { const m = s.match(/[^.!?…]*\?[^.!?…]*$/); return m ? m[0] : ''; };
-  const infoQuestion = (s) => /(?:^|[^а-яё])(?:вы|ты)\s+(?:бы\s+)?(?:что|как|где|когда|чем|какой|какая|какие|куда|откуда)(?![а-яё])|(?:что|как|где|когда|чем|какой|какая|какие|каким|какую|каком|куда|с кем|сколько)\s+(?:вы|ты|вам|тебе|вас|тебя|у вас|у тебя|ваш\S*|тво\S*)(?![а-яё])|предпоч|любим\S* |нравится|важн|обычно|расскаж|поделис|опиш|о себе|пар\S* слов|пар\S* строк/i.test(lastQuestion(s));
+  const infoQuestion = (s) => /(?:^|[^а-яё])(?:вы|ты)\s+(?:бы\s+)?(?:что|как|где|когда|чем|какой|какая|какие|куда|откуда)(?![а-яё])|(?:что|как|где|когда|чем|какой|какая|какие|каким|какую|каком|куда|с кем|сколько)\s+(?:вы|ты|вам|тебе|вас|тебя|у вас|у тебя|ваш\S*|тво\S*)(?![а-яё])|предпоч|любим\S* |(?:ты|вы)\s+любит?\S*|нравится|важн|обычно|расскаж|поделис|опиш|о себе|пар\S* слов|пар\S* строк/i.test(lastQuestion(s));
   const template = (s) => /звучит как|словно|как будто|спорим|держу пари|из тех\b|случайно не|заставля\S* (женщину )?ждать|исчеза|пропада|молчани|молчишь|тишин/i.test(s);
   // Вдогонку: сдала назад, торопит или повторяет свой вопрос.
   const followBad = (s) => isChat && req.lastRole === 'me' && (
@@ -412,12 +416,16 @@ async function deepseek(req) {
     sameQuestion(s));
   const words = (s) => new Set((s.toLowerCase().match(/[а-яё]{4,}/g) || []).map((w) => w.slice(0, 5)));
   const sameQuestion = (s) => { const a = words(lastQuestion(s)), b = words(req.lastMine || ''); if (a.size < 3) return false; let k = 0; a.forEach((w) => { if (b.has(w)) k++; }); return k / a.size >= 0.5; };
+  // Описывает фото или видео, которых модель не видит.
+  const hasMedia = /\((?:ты отправила|прислал) (?:фото|видео)/.test(req.transcript || '');
+  const photoInvent = (s) => hasMedia && (/сфот\S*|фотографировал\S*|(?:это|этот|моё|мое|своё|свое) (?:фото|снимок|видео)|(?:фото|снимок|снимк|видео)\S*[^.!?]{0,40}(?:сделал|снял|выбрал|утром|вечером|вчера|сегодня|у окна|дома|в горах|на природе|в парке|на пляже)/i.test(s) ||
+    /(?:фото|снимок|снимк|кадр|видео)\S*\s+(?:\S+\s+)?(?:сделан|снят|был)|(?:сделан|снят)\S*\s+(?:в|на|под|у)\s|на (?:этом |том |моём |моем )?(?:фото|снимке|видео)\s+(?:я|ты|мы|видно|там)/i.test(s));
   const russian = !/англ|english/i.test(lang);
   const latin = (s) => russian && /[A-Za-z]{3,}/.test(s); // английский текст вместо русского
   // Штрафные очки: чем меньше, тем лучше. 0 = идеально.
   const problems = (s) =>
     (!s.includes('?') ? 3 : 0) + (!/\?[^?]{0,4}$/.test(s) ? 2 : 0) + (latin(s) ? 3 : 0) + (asksToTell(s) ? 3 : 0) + (infoQuestion(s) ? 3 : 0) +
-    (template(s) ? 1 : 0) + (maleSelf(s) ? 3 : 0) + (meta(s) ? 3 : 0) + (twoQuestions(s) ? 1 : 0) + (tooLong(s) ? 1 : 0) + (followBad(s) ? 3 : 0);
+    (template(s) ? 1 : 0) + (maleSelf(s) ? 3 : 0) + (meta(s) ? 3 : 0) + (twoQuestions(s) ? 1 : 0) + (tooLong(s) ? 1 : 0) + (followBad(s) ? 3 : 0) + (photoInvent(s) ? 3 : 0);
 
   // До двух переделок, оставляем лучший вариант.
   let best = text;
@@ -446,6 +454,7 @@ async function deepseek(req) {
       const verdict = await callJSON(JUDGE_SYS,
         'КОНТЕКСТ:\n' + user + '\n\n' +
         (brief ? 'РАЗБОР: ' + JSON.stringify(brief) + '\n\n' : '') +
+        (hasMedia ? 'В переписке есть фото или видео, их никто не видит. Ошибка, если черновик описывает, что на них, где или когда они сняты.\n\n' : '') +
         (isChat && req.lastRole === 'me' ? 'Это сообщение ВДОГОНКУ: он ещё не ответил на её последнее. Ошибка, если текст начинается с «хорошо/ладно/ну что», извиняется, сдаёт назад, торопит его, повторяет её прошлый вопрос или прыгает на постороннюю тему.\n\n' : '') +
         (mode === 'chance' ? 'Это ПЕРВОЕ сообщение мужчине по его анкете, вопрос в конце должен быть таким, чтобы можно было ответить «да» или «нет».\n\n' : '') +
         'ЧЕРНОВИК:\n' + best, 0.2, 600);
@@ -702,7 +711,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'NEW_MESSAGE') {
       if (!s.enabled) return;
       await playSound(s);
-      if (s.desktop) {
+      if (s.desktop && chrome.notifications) {
         const id = await chrome.notifications.create({
           type: 'basic',
           iconUrl: 'icon128.png',
@@ -718,26 +727,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-// Клик по уведомлению — открыть вкладку AlphaDate
-chrome.notifications.onClicked.addListener(async (id) => {
+// Клик по уведомлению — открыть вкладку AlphaDate (на телефоне уведомлений может не быть)
+if (chrome.notifications) chrome.notifications.onClicked.addListener(async (id) => {
   const t = notifTabs.get(id);
   if (t) {
     try {
-      await chrome.windows.update(t.windowId, { focused: true });
+      if (chrome.windows) await chrome.windows.update(t.windowId, { focused: true });
       await chrome.tabs.update(t.tabId, { active: true });
     } catch (e) { /* вкладку уже закрыли */ }
   }
   chrome.notifications.clear(id);
   notifTabs.delete(id);
 });
-chrome.notifications.onClosed.addListener((id) => notifTabs.delete(id));
+if (chrome.notifications) chrome.notifications.onClosed.addListener((id) => notifTabs.delete(id));
 
 
 // ===================== Автообновление =====================
 // Скрипт обновления (tools/update.ps1) по расписанию кладёт новые файлы в папку расширения.
 // Здесь раз в минуту сравниваем версию на диске с загруженной и, если она новее, перезагружаем расширение.
-chrome.alarms.create('ads-update-check', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(async (a) => {
+if (chrome.alarms) chrome.alarms.create('ads-update-check', { periodInMinutes: 1 });
+if (chrome.alarms) chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name !== 'ads-update-check') return;
   try {
     const disk = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();

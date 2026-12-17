@@ -217,8 +217,8 @@
         // Фото/видео без текста тоже часть разговора.
         const video = el.querySelector('video, [class*="video"]');
         const big = [...el.querySelectorAll('img')].some((i) => i.getBoundingClientRect().width > 80);
-        if (video) txt = role === 'man' ? '(прислал видео)' : '(ты отправила видео)';
-        else if (big) txt = role === 'man' ? '(прислал фото)' : '(ты отправила фото)';
+        if (video) txt = role === 'man' ? '(прислал видео, что на нём, неизвестно)' : '(ты отправила видео, что на нём, неизвестно)';
+        else if (big) txt = role === 'man' ? '(прислал фото, что на нём, неизвестно)' : '(ты отправила фото, что на нём, неизвестно)';
       }
       return { role, txt };
     }).filter((m) => m.txt.length > 1);
@@ -1031,7 +1031,7 @@
   });
 
   // ===================== Внешний вид: акцент, картинки сайта, шрифт, плотность, подсветка, переходы, наборы =====================
-  const LOOK_DEF = { accent: 'theme', art: 'accent', font: 'site', size: 50, density: 'normal', pulse: true, fade: true };
+  const LOOK_DEF = { accent: 'theme', art: 'accent', font: 'site', size: 50, density: 'normal', pulse: true, fade: true, bg: 'soft' };
   let look = { ...LOOK_DEF };
   const ACCENTS = { white: '#e4e4e7', grey: '#71717a', red: '#e11d48', orange: '#f97316', gold: '#eab308', green: '#22c55e', blue: '#3b82f6', violet: '#a855f7', pink: '#ec4899' };
   // Шрифты лежат в самом расширении (папка fonts), с кириллицей.
@@ -1121,6 +1121,15 @@
     if (look.pulse) css += '.ads-pulse{animation:adsCardPulse 1.3s ease-in-out 4!important;border-radius:8px}' +
       '@keyframes adsCardPulse{0%,100%{box-shadow:inset 0 0 0 1px transparent}50%{box-shadow:inset 0 0 0 2px var(--ads-accent,#a1a1aa),0 0 18px -4px var(--ads-accent,#a1a1aa)}}';
     if (look.fade) css += '.ads-fadein{animation:adsFadeIn .32s ease-out both!important}@keyframes adsFadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}';
+    // Фоновая картинка темы под сайтом (только тёмные темы; «Классика» это сайт как есть).
+    const bgOp = look.bg === 'off' || curTheme === 'classic' ? 0 : look.bg === 'bright' ? 0.95 : 0.6;
+    if (bgOp) {
+      const W = 'html body [class*="wchat_wrap"]';
+      css += W + '{isolation:isolate!important}' +
+        W + '::before{content:""!important;position:fixed!important;inset:0!important;z-index:-1!important;pointer-events:none!important;' +
+        'background:url("' + chrome.runtime.getURL('art/bg_' + curTheme + '.webp') + '") center/cover no-repeat!important;opacity:' + bgOp + '!important;animation:adsBgIn 1.2s ease both!important}' +
+        '@keyframes adsBgIn{from{opacity:0}}';
+    }
     const k = tuneKSize(look.size);
     if (k !== 1) css += fontSizeCss(k);
     lookSizeRules = countSiteRules();
@@ -1737,7 +1746,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
     return s.replace(/([{;]\s*)([a-z-]+\s*:[^;{}]+?)(\s*)(?=[;}])/gi, (m, a, d, w) => (/!important/.test(d) ? m : a + d + ' !important' + w));
   }
   const DOCK_CSS = `
-#ads-dock{position:fixed;z-index:2147483646;width:268px;margin:0;padding:0;
+#ads-dock{position:fixed;z-index:2147483646;width:min(268px,calc(100vw - 16px));margin:0;padding:0;
   background:linear-gradient(160deg,var(--ads-bg1,#1c1e2a) 0%,var(--ads-bg2,#11121a) 100%);
   border:0;border-radius:18px;color:#ececf1;font:13px/1.35 "Segoe UI",system-ui,-apple-system,sans-serif;text-align:left;
   box-shadow:0 22px 60px -12px rgba(0,0,0,.8),0 0 42px -16px var(--ads-accent,#7c83ff);
@@ -1799,7 +1808,7 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 #ads-dock .ads-red{display:block;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.6);flex:none}
 #ads-dock .ads-spin{display:block;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:adsSpin .8s linear infinite;flex:none}
 #ads-dock .ads-settings{display:none;position:relative;z-index:1;border-top:1px solid rgba(255,255,255,.07)}
-#ads-dock.set{width:372px}
+#ads-dock.set{width:min(372px,calc(100vw - 8px))}
 #ads-dock.set .ads-settings{display:block}
 #ads-dock.min .ads-settings,#ads-dock.min .ads-body{display:none}
 #ads-dock.min{width:auto}
@@ -1814,7 +1823,8 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 #ads-dock .ads-team{display:none;position:relative;z-index:1;border-top:1px solid rgba(255,255,255,.07);padding:10px 12px 12px}
 #ads-dock.team .ads-team{display:block}
 #ads-dock.min .ads-team{display:none}
-#ads-dock.team{width:320px}
+#ads-dock.team{width:min(320px,calc(100vw - 16px))}
+@media (max-width:600px){#ads-dock{right:8px;bottom:12px}#ads-dock .ads-log{height:min(230px,38vh)}#ads-dock .ads-send input{font-size:16px}#ads-dock .ads-ib{min-width:34px;min-height:34px}}
 #ads-dock .ads-who{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
 #ads-dock .ads-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 8px;border-radius:9px;background:rgba(255,255,255,.06);font-size:11.5px;color:#e4e4e7}
 #ads-dock .ads-chip i{display:block;width:7px;height:7px;border-radius:50%;background:#22c55e;flex:none}
@@ -1916,20 +1926,23 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 
     // Перетаскивание за заголовок.
     const head = dock.querySelector('.ads-head');
-    head.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.ads-ib')) return;
+    head.style.touchAction = 'none';
+    head.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.ads-ib') || e.button > 0) return;
       e.preventDefault();
       const r = dock.getBoundingClientRect();
       const dx = e.clientX - r.left, dy = e.clientY - r.top;
       const move = (ev) => placeDock(dock, ev.clientX - dx, ev.clientY - dy);
       const up = () => {
-        document.removeEventListener('mousemove', move);
-        document.removeEventListener('mouseup', up);
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', up);
         const p = dock.getBoundingClientRect();
         chrome.storage.local.set({ dockPos: { left: Math.round(p.left), top: Math.round(p.top) } });
       };
-      document.addEventListener('mousemove', move);
-      document.addEventListener('mouseup', up);
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', up);
     });
     window.addEventListener('resize', () => {
       const p = dock.getBoundingClientRect();

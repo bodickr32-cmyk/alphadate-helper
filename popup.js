@@ -166,7 +166,7 @@ document.getElementById('tuneReset').onclick = () => chrome.storage.local.set({ 
 loadTune();
 
 // ---------- Вид ----------
-const LOOK_DEF = { accent: 'theme', art: 'accent', font: 'site', size: 50, density: 'normal', pulse: true, fade: true };
+const LOOK_DEF = { accent: 'theme', art: 'accent', font: 'site', size: 50, density: 'normal', pulse: true, fade: true, bg: 'soft' };
 const ACCENT_HEX = { white: '#e4e4e7', grey: '#71717a', red: '#e11d48', orange: '#f97316', gold: '#eab308', green: '#22c55e', blue: '#3b82f6', violet: '#a855f7', pink: '#ec4899' };
 let lookCur = { ...LOOK_DEF };
 const sizeLabel = (v) => (v - 50 > 0 ? '+' : '') + (v - 50);
