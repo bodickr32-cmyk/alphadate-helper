@@ -169,6 +169,100 @@
     return { man, woman };
   }
 
+  // ===================== Метки из данных сайта =====================
+  // pagebridge.js (мир страницы) ставит data-атрибуты: траты, VIP, его часовой пояс.
+  // Здесь только внешний вид (под цвет темы) и время мужчины.
+  const MARKS_CSS = `
+[class*="clmn_2_chat_block_item_left-"][data-ads-vip]::before{content:"👑";position:absolute;left:-6px;top:-8px;transform:rotate(-20deg);z-index:3;
+  font-size:15px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55));pointer-events:none}
+[data-ads-time],[data-ads-spendh]{overflow:visible!important}
+[data-ads-time]::after{content:attr(data-ads-time);display:inline-block;margin-left:8px;height:20px;padding:0 10px 0 25px;border-radius:999px;vertical-align:1px;white-space:nowrap;
+  font:600 11px/20px "Segoe UI",system-ui,sans-serif;letter-spacing:.2px;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.35);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23e9e6ff' fill-opacity='.18' stroke='%23e9e6ff' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z'/%3E%3C/svg%3E") no-repeat 8px 50%/12px 12px,linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.03)),rgba(8,8,16,.38);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 1px 4px rgba(0,0,0,.25)}
+[data-ads-time][data-ads-tpart="day"]::after{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fcd34d' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4'/%3E%3C/svg%3E") no-repeat 7px 50%/13px 13px,linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.03)),rgba(8,8,16,.38)}
+[data-ads-spendh]::after{content:attr(data-ads-spendh);display:inline-block;margin-left:8px;height:20px;padding:0 10px 0 25px;border-radius:999px;vertical-align:1px;white-space:nowrap;
+  font:600 11px/20px "Segoe UI",system-ui,sans-serif;letter-spacing:.2px;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.35);color:#fde68a;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fcd34d' stroke-width='2'%3E%3Cellipse cx='12' cy='6' rx='7.5' ry='3'/%3E%3Cpath d='M4.5 6v5.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 11.5V17c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-5.5'/%3E%3C/svg%3E") no-repeat 8px 50%/12px 12px,linear-gradient(180deg,rgba(252,211,77,.16),rgba(252,211,77,.04)),rgba(8,8,16,.42);
+  box-shadow:inset 0 0 0 1px rgba(252,211,77,.38),0 1px 4px rgba(0,0,0,.25)}
+`;
+  function ensureMarksCss() {
+    if (document.getElementById('ads-marks-css') || !document.head) return;
+    const st = document.createElement('style'); st.id = 'ads-marks-css'; st.textContent = MARKS_CSS;
+    document.head.appendChild(st);
+  }
+  // Местное время мужчины открытого чата, например { hm: '23:40', part: 'вечер', day: 'вт' }.
+  function manLocalTime() {
+    const html = document.documentElement;
+    const tz = html.getAttribute('data-ads-tz');
+    const id = html.getAttribute('data-ads-tz-id');
+    if (!tz || !id || !headText().includes(id)) return null;
+    try {
+      const parts = new Intl.DateTimeFormat('ru-RU', { timeZone: tz, hour: '2-digit', minute: '2-digit', weekday: 'long', hourCycle: 'h23' }).formatToParts(new Date());
+      const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
+      const h = +get('hour');
+      const part = h >= 5 && h < 12 ? 'утро' : h >= 12 && h < 17 ? 'день' : h >= 17 && h < 23 ? 'вечер' : 'ночь';
+      return { hm: get('hour') + ':' + get('minute'), part, day: get('weekday') };
+    } catch (e) { return null; }
+  }
+  // Траты по чату: pagebridge.js даёт сумму по открытому чату, показываем её в шапке, когда заходишь в чат.
+  // Запоминаем, чтобы при не до конца загруженной переписке не показать меньше, чем уже видели.
+  let spendMap = {};
+  chrome.storage.local.get('adsSpend').then((s) => { spendMap = s.adsSpend || {}; }).catch(() => {});
+  const fmtCredits = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1).replace('.0', '') + 'k' : String(Math.round(n)));
+  let spendSaveT = 0;
+  function trackSpend() {
+    const raw = document.documentElement.getAttribute('data-ads-chat-spend');
+    if (raw) {
+      const [uid, sumS, all] = raw.split('|');
+      const sum = +sumS || 0;
+      const old = spendMap[uid] || 0;
+      // Если загружена не вся переписка, сумма может быть неполной: не даём ей уменьшить запомненную.
+      const next = all === '1' ? sum : Math.max(old, sum);
+      if (uid && next !== old) {
+        spendMap[uid] = next;
+        const keys = Object.keys(spendMap);
+        if (keys.length > 4000) for (const k of keys.slice(0, keys.length - 4000)) delete spendMap[k];
+        clearTimeout(spendSaveT);
+        spendSaveT = setTimeout(() => chrome.storage.local.set({ adsSpend: spendMap }).catch(() => {}), 800);
+      }
+    }
+  }
+  setInterval(trackSpend, 1500);
+
+  function updateManTime() {
+    ensureMarksCss();
+    const head = document.querySelector('[class*="chat_head-"]');
+    if (!head) return;
+    const t = manLocalTime();
+    const first = (head.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean)[0] || '';
+    let nameEl = head.querySelector('[data-ads-time]');
+    if (!nameEl || nameEl.textContent.trim() !== first) {
+      if (nameEl) nameEl.removeAttribute('data-ads-time');
+      nameEl = first ? [...head.querySelectorAll('*')].find((e) => e.childElementCount === 0 && e.textContent.trim() === first) : null;
+    }
+    if (!nameEl) return;
+    const raw = document.documentElement.getAttribute('data-ads-chat-spend');
+    const spent = raw ? spendMap[raw.split('|')[0]] || 0 : 0;
+    // Траты отдельной плашкой на строке с его ID (там есть место), время рядом с именем.
+    const idEl = [...head.querySelectorAll('*')].find((e) => e.childElementCount === 0 && /^ID\s*\d/.test((e.textContent || '').trim()));
+    // Переводчик Chrome оборачивает текст в свои элементы: снимаем метку со всех, кроме нужного, чтобы не было двойных плашек.
+    for (const e of head.querySelectorAll('[data-ads-spendh]')) if (e !== idEl) e.removeAttribute('data-ads-spendh');
+    for (const e of head.querySelectorAll('[data-ads-time]')) if (e !== nameEl) { e.removeAttribute('data-ads-time'); e.removeAttribute('data-ads-tpart'); }
+    if (idEl) {
+      const sv = spent > 0 ? 'потратил ' + fmtCredits(spent) + ' кр.' : null;
+      if (!sv) idEl.removeAttribute('data-ads-spendh');
+      else if (idEl.getAttribute('data-ads-spendh') !== sv) idEl.setAttribute('data-ads-spendh', sv);
+    }
+    const val = t ? 'у него ' + t.hm + ' · ' + t.part : null;
+    const tp = t ? (t.part === 'утро' || t.part === 'день' ? 'day' : 'night') : null;
+    if (!tp) nameEl.removeAttribute('data-ads-tpart');
+    else if (nameEl.getAttribute('data-ads-tpart') !== tp) nameEl.setAttribute('data-ads-tpart', tp);
+    if (!val) nameEl.removeAttribute('data-ads-time');
+    else if (nameEl.getAttribute('data-ads-time') !== val) nameEl.setAttribute('data-ads-time', val);
+  }
+  setInterval(updateManTime, 2000);
+
   // Бесплатник («красный дед») определяется по цвету шапки:
   // красная шапка (красный канал заметно больше синего) = бесплатный, синяя = платный.
   function detectFreeUser() {
@@ -299,7 +393,7 @@
     // Сколько твоих сообщений уже ушло после его последнего (2+ значит, разговор ушёл дальше).
     const mineAfter = end >= 0 ? messages.length - 1 - end : messages.length;
     return {
-      section, mode, header, free, messages, transcript, lastRole, mineAfter,
+      section, mode, header, free, messages, transcript, lastRole, mineAfter, manTime: manLocalTime(),
       lastMan: lastManBlock, lastMine: lastMine ? lastMine.txt : ''
     };
   }
@@ -373,7 +467,7 @@
     if (mode === 'chat' && !ctx.transcript) mode = 'chance';       // переписки нет — первый инвайт
     else if (mode === 'chance' && ctx.transcript) mode = 'chat';   // в «Шансе» уже писали — продолжение
     return {
-      type: 'DEEPSEEK', mode, free: ctx.free,
+      type: 'DEEPSEEK', mode, free: ctx.free, manTime: ctx.manTime || null,
       man: ctx.header.man, woman: ctx.header.woman,
       transcript: ctx.transcript, lastRole: ctx.lastRole,
       lastMan: ctx.lastMan, lastMine: ctx.lastMine, mineAfter: ctx.mineAfter,

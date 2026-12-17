@@ -223,6 +223,9 @@ async function deepseek(req) {
   const lang = dsLang || 'русский'; // пишем в русское поле, сайт сам переводит
   const mode = req.mode || 'chat';
   const freeRule = req.free ? FREE_STRATEGY : '';
+  // Местное время мужчины (часовой пояс из данных сайта): чтобы не желать доброго утра, когда у него ночь.
+  const mt = req.manTime;
+  const timeRule = mt && mt.hm ? ' У НЕГО сейчас ' + mt.hm + ' (' + mt.part + ', ' + mt.day + ') по его местному времени. Учитывай это естественно: приветствие и пожелания под его время суток (не «доброе утро» вечером), ночью можно мягко заметить, что у него уже поздно. Время цифрами не называй и не говори, откуда его знаешь.' : '';
   const instruction = req.instruction ? ' Особое пожелание оператора: ' + req.instruction : '';
 
   let sys, user;
@@ -270,7 +273,7 @@ async function deepseek(req) {
 - Вопрос в конце про него или про вас двоих, не напрашивайся на комплимент. О своих хобби пока не рассказывай.
 - 2–3 коротких предложения, до 200 символов. На «вы», если не видно другого.` +
       examplesBlock(examples, 'шанс') + CHANCE_FORMAT +
-      '\n\nТон: ' + tone + '.' + freeRule + instruction;
+      '\n\nТон: ' + tone + '.' + freeRule + timeRule + instruction;
     user =
       manLine(req.man) + '\n' +
       womanLine(req.woman, dsAbout) + '\n' +
@@ -305,7 +308,7 @@ async function deepseek(req) {
       'Ты пишешь от лица женщины на сайте знакомств и ведёшь переписку с мужчиной. Напиши ОДНО следующее сообщение.\n' +
       CORE_RULES + '\n\nСЕЙЧАС\n' + situation + FOLLOW_RULE + MEDIA_RULE + '\n' + lengthRule(followUp ? 0 : hisLen) +
       examplesBlock(examples, examplesKind) + FORMAT_RULE +
-      '\n\nТон: ' + tone + '.' + freeRule + instruction;
+      '\n\nТон: ' + tone + '.' + freeRule + timeRule + instruction;
     user =
       manLine(req.man) + '\n' +
       womanLine(req.woman, dsAbout) + '\n' +

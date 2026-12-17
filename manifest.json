@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AlphaDate — звук новых сообщений",
-  "version": "1.8.5",
+  "version": "1.10.0",
   "description": "Звук «птичка» и уведомление на рабочем столе, когда в AlphaDate приходит новое сообщение.",
   "permissions": [
     "storage",
@@ -31,6 +31,17 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://alpha.date/*",
+        "*://*.alpha.date/*"
+      ],
+      "js": [
+        "pagebridge.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
     }
   ],
   "action": {
