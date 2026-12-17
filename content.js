@@ -1230,9 +1230,15 @@
     const box = dock.querySelector('.ads-team');
     if (!box) return;
     const who = box.querySelector('.ads-who');
+    // Самая новая версия среди онлайн: у кого ниже, тот не обновился.
+    const vNum = (v) => String(v || '0').split('.').map((n) => +n || 0).reduce((s, n) => s * 1000 + n, 0);
+    const top = Math.max(0, ...team.online.map((p) => vNum(p.v)));
     who.replaceChildren(...(team.online.length ? team.online.map((p) => {
       const c = teamEl('span', 'ads-chip' + (p.me ? ' me' : ''));
-      c.append(teamEl('i', p.status === 'автопилот' ? 'pilot' : p.status === 'не на вкладке' ? 'away' : ''), teamEl('b', '', p.name + (p.me ? ' (ты)' : '')), teamEl('small', '', p.status));
+      const old = !p.v || vNum(p.v) < top;
+      const ver = teamEl('em', old ? 'old' : '', p.v ? 'v' + p.v : 'старая');
+      ver.title = old ? 'Версия устарела: расширение не обновилось' : 'Версия расширения';
+      c.append(teamEl('i', p.status === 'автопилот' ? 'pilot' : p.status === 'не на вкладке' ? 'away' : ''), teamEl('b', '', p.name + (p.me ? ' (ты)' : '')), teamEl('small', '', p.status), ver);
       return c;
     }) : [teamEl('span', 'ads-empty', team.err ? 'Нет связи: ' + team.err : 'Подключаюсь…')]));
     const log = box.querySelector('.ads-log');
@@ -1832,6 +1838,8 @@ html.ads-noeffects #ads-fx,html.ads-noeffects #ads-aurora{display:none!important
 #ads-dock .ads-chip i.away{background:#71717a}
 #ads-dock .ads-chip b{font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
 #ads-dock .ads-chip small{color:rgba(255,255,255,.45);font-size:10.5px;white-space:nowrap}
+#ads-dock .ads-chip em{font-style:normal;font-size:10px;color:rgba(255,255,255,.4);padding:1px 5px;border-radius:6px;background:rgba(255,255,255,.06)}
+#ads-dock .ads-chip em.old{color:#fbbf24;background:rgba(251,191,36,.14)}
 #ads-dock .ads-chip.me{box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
 #ads-dock .ads-log{height:230px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:0;padding:8px;border-radius:11px;background:rgba(0,0,0,.3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);user-select:text;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
 #ads-dock .ads-msg{max-width:88%;align-self:flex-start;padding:6px 9px;border-radius:10px;background:rgba(255,255,255,.07)}

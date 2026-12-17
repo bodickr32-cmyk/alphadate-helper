@@ -813,7 +813,7 @@ const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 24
 async function teamSync(msg) {
   if (msg.beat) {
     const res = await fbReq('/presence/' + (await fbToken()).uid + '.json', {
-      method: 'PUT', body: JSON.stringify({ name: cleanName(msg.beat.name), status: String(msg.beat.status || '').slice(0, 40), ts: SV_NOW })
+      method: 'PUT', body: JSON.stringify({ name: cleanName(msg.beat.name), status: String(msg.beat.status || '').slice(0, 40), v: chrome.runtime.getManifest().version, ts: SV_NOW })
     });
     if (res.data && res.data.ts) fbOffset = res.data.ts - Date.now();
   }
@@ -821,7 +821,7 @@ async function teamSync(msg) {
   const now = Date.now() + fbOffset;
   const online = Object.entries(pres.data || {})
     .filter(([, p]) => p && now - p.ts < 100000) // отмечался за последние ~1.5 минуты
-    .map(([uid, p]) => ({ uid, name: p.name, status: p.status, me: uid === pres.uid }))
+    .map(([uid, p]) => ({ uid, name: p.name, status: p.status, v: typeof p.v === 'string' ? p.v.slice(0, 12) : '', me: uid === pres.uid }))
     .sort((a, b) => (b.me - a.me) || a.name.localeCompare(b.name));
   const q = msg.since ? 'orderBy=%22$key%22&startAt=' + encodeURIComponent(JSON.stringify(msg.since)) + '&limitToLast=60'
     : 'orderBy=%22$key%22&limitToLast=40';
